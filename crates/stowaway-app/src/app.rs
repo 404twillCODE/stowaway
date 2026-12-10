@@ -1946,7 +1946,26 @@ impl eframe::App for App {
         ]
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let t0 = std::time::Instant::now();
+        self.update_inner(ctx, frame);
+        self.dev_bench(ctx, t0.elapsed());
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.backend
+            .tracker
+            .send(stowaway_core::process::Command::Shutdown);
+        self.backend
+            .meta
+            .send(stowaway_core::metadata::MetaCmd::Shutdown);
+        let s = self.settings.read().clone();
+        s.save(&self.db);
+    }
+}
+
+impl App {
+    fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_backend(ctx);
         self.art.pump(ctx);
         self.handle_close(ctx);
@@ -2004,20 +2023,68 @@ impl eframe::App for App {
             self.drives_checked = now;
         }
     }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.backend
-            .tracker
-            .send(stowaway_core::process::Command::Shutdown);
-        self.backend
-            .meta
-            .send(stowaway_core::metadata::MetaCmd::Shutdown);
-        let s = self.settings.read().clone();
-        s.save(&self.db);
-    }
 }
 
 impl App {
+    /// Developer aid: `STOWAWAY_BENCH=<file>` records per-frame UI cost on Library and Home, then exits.
+    fn dev_bench(&mut self, ctx: &egui::Context, dt: std::time::Duration) {
+        use std::sync::Mutex;
+        static SAMPLES: Mutex<Vec<(u8, f64)>> = Mutex::new(Vec::new());
+        let Ok(out) = std::env::var("STOWAWAY_BENCH") else {
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        if now < 4.0 {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+        let phase: u8 = if now < 9.0 {
+            1
+        } else if now < 14.0 {
+            2
+        } else {
+            3
+        };
+        match phase {
+            1 => self.page = Page::Library,
+            2 => self.page = Page::Home,
+            _ => {}
+        }
+        if phase < 3 {
+            SAMPLES
+                .lock()
+                .unwrap()
+                .push((phase, dt.as_secs_f64() * 1000.0));
+            ctx.request_repaint();
+            return;
+        }
+        let v = SAMPLES.lock().unwrap().clone();
+        let stat = |p: u8| {
+            let mut x: Vec<f64> = v.iter().filter(|s| s.0 == p).map(|s| s.1).collect();
+            x.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let n = x.len().max(1);
+            let mean = x.iter().sum::<f64>() / n as f64;
+            format!(
+                "frames={} mean_ms={:.2} p95_ms={:.2} max_ms={:.2}",
+                x.len(),
+                mean,
+                x.get(n * 95 / 100).copied().unwrap_or(0.0),
+                x.last().copied().unwrap_or(0.0)
+            )
+        };
+        let _ = std::fs::write(
+            &out,
+            format!(
+                "library: {}\nhome: {}\ngames: {}\n",
+                stat(1),
+                stat(2),
+                self.games.len()
+            ),
+        );
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
     /// Developer aid: `STOWAWAY_SHOT=<dir>[;page,page,...]` walks the pages, saving a PNG of each, then exits.
     fn dev_screenshots(&mut self, ctx: &egui::Context) {
         let Ok(spec) = std::env::var("STOWAWAY_SHOT") else {

@@ -1,9 +1,71 @@
+<p align="center"><img src="assets/logo.png" width="96" alt="Stowaway"></p>
+
 # Stowaway
 
-A universal Windows game launcher written in Rust. Stowaway finds the games
-installed across your launchers and drives and puts them in one library.
+A fast, private, universal game launcher for Windows 11. Stowaway finds the games already installed on your PC (Steam, Epic, GOG, Xbox / Game Pass, Ubisoft Connect, EA, Battle.net, Rockstar, Riot, Amazon, itch.io, portable and standalone games, emulator ROM libraries) and puts them in one quick, good-looking library. It is written in Rust with a GPU-rendered UI, keeps everything in a local SQLite database, needs no account and no paid service, and **never deletes or modifies your game files**.
 
-Status: early development. Full documentation, screenshots and downloads will
-land here as features are finished.
+![Home](docs/screenshots/home.png)
 
-License: MIT
+## Features
+
+* **Detection** from launcher manifests, the registry, Start Menu and Desktop shortcuts, executable metadata and a confidence-scored classifier. Low-confidence finds go to a **review queue** instead of cluttering your library.
+* **Quick scan** (seconds) and **Deep scan** of any drives or folders: live progress, folders checked, ETA, pause / resume / cancel, junction-loop safe, cached between runs.
+* **Library** with grid, list and compact views; search; favourites; recently played; collections; tags; platform, genre and availability filters; six sort keys; multiple installs of one game with a chooser; hide, rename, remove (files are never touched).
+* **Artwork and details** from Steam's local cache and public store data, optionally SteamGridDB with your own key. Cached on disk, throttled, works offline, and never invented: no match means a neutral placeholder. Set your own covers, backgrounds and logos.
+* **Launching** the right way for each platform, with launch arguments and working directory, and state tracking (Launching, Running, Closing, Not running, Unavailable) based on the real game process. Clear error messages; no DRM tricks.
+* **Statistics** with recorded playtime kept separate from playtime imported from launchers.
+* **Big Picture** mode with controller support, tray icon with quick launch, optional Discord Rich Presence, start with Windows, desktop shortcuts, automatic database backups, import / export.
+* **Drive awareness:** unplug an external drive and its games are flagged *Unavailable* (not deleted); plug it back in and they return.
+* Dark and light themes, accent colours, interface scaling, and a **reduce motion** switch.
+
+| Library | Details |
+| --- | --- |
+| ![Library](docs/screenshots/library.png) | ![Details](docs/screenshots/details.png) |
+| **Discovery** | **Statistics** |
+| ![Discovery](docs/screenshots/discovery.png) | ![Statistics](docs/screenshots/stats.png) |
+| **Platforms** | **Big Picture** |
+| ![Platforms](docs/screenshots/platforms.png) | ![Big Picture](docs/screenshots/bigpicture.png) |
+
+(Screenshots are of a real library on the development machine, captured by the app itself.)
+
+## Install
+
+Download from the [latest release](https://github.com/404twillCODE/stowaway/releases/latest):
+
+* **`Stowaway-<version>-setup-x64.exe`**: installer (per-user, no admin needed; optional desktop shortcut and start-with-Windows).
+* **`Stowaway-<version>-portable-x64.zip`**: unzip anywhere and run `stowaway.exe`. The zip contains a `portable.flag` file, so all data stays in a `data` folder beside the exe.
+* **`stowaway-<version>-x64.exe`**: the bare executable.
+
+Windows may show a SmartScreen warning because the binaries are not code-signed. Checksums are in `SHA256SUMS.txt`.
+
+**First launch:** Stowaway runs a quick scan automatically. Open **Discovery** to review uncertain finds, add folders, or run a deep scan. Press **Ctrl+K** to search, **F10** for Big Picture.
+
+## Build from source
+
+Requirements: Windows 10/11, Rust (stable, MSVC toolchain) and the Visual Studio Build Tools.
+
+```powershell
+git clone https://github.com/404twillCODE/stowaway.git
+cd stowaway
+cargo build --release -p stowaway-app      # target\release\stowaway.exe
+cargo test --workspace
+cargo run --release -p stowaway-app
+```
+
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.0 installer\stowaway.iss`. Pushing a tag such as `v0.1.0` builds and publishes the installer, portable zip and checksums through GitHub Actions.
+
+## Documentation
+
+* [Architecture](docs/ARCHITECTURE.md): framework evaluation, threading, detection, persistence
+* [Supported platforms](docs/SUPPORTED_PLATFORMS.md): how each is detected and what was verified on real installs
+* [Testing and benchmarks](docs/TESTING.md): test suite, stress tests, measured performance
+* [Known limitations](docs/KNOWN_LIMITATIONS.md)
+* [Changelog](CHANGELOG.md)
+
+## Privacy and safety
+
+Stowaway runs entirely on your machine. The only network traffic is optional artwork lookup (game titles go to Steam's public store, and to SteamGridDB only if you add your own key) and the update check you trigger yourself. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

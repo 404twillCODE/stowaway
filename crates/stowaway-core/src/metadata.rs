@@ -546,7 +546,28 @@ fn worker(
     };
     let mut queue: std::collections::VecDeque<MetaRequest> = Default::default();
     let mut backoff_until: Option<Instant> = None;
+    // Games that still lack a metadata check (first run, or a network failure cleared the queue)
+    // are picked up again from the database whenever the queue runs dry.
+    let mut last_refill = Instant::now() - Duration::from_secs(3600);
     loop {
+        if queue.is_empty()
+            && backoff_until.is_none_or(|t| Instant::now() >= t)
+            && last_refill.elapsed() > Duration::from_secs(60)
+        {
+            last_refill = Instant::now();
+            if settings().online {
+                let cutoff = crate::model::now_ts() - 30 * 86400;
+                if let Ok(rows) = db.games_needing_metadata(cutoff) {
+                    queue.extend(rows.into_iter().take(1000).map(
+                        |(game_id, title, steam_appid)| MetaRequest {
+                            game_id,
+                            title,
+                            steam_appid,
+                        },
+                    ));
+                }
+            }
+        }
         // drain commands
         let cmd = if queue.is_empty() || backoff_until.is_some_and(|t| Instant::now() < t) {
             match rx.recv_timeout(Duration::from_secs(30)) {

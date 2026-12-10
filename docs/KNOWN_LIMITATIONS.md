@@ -1,0 +1,12 @@
+# Known limitations
+
+* **Packaged Store apps without a GDK config** (older UWP games) are not enumerated; GDK/Xbox-app games are.
+* **Battle.net**: games are found through the registry and folders; the launcher's `product.db` is not parsed, so some installs may need a deep scan.
+* **Playtime** is recorded only for sessions started and tracked while Stowaway runs. Totals imported from launchers (currently Steam) are shown separately and never mixed into the "recorded" figures.
+* **Artwork** comes from Steam's public CDN or SteamGridDB (user key). Non-Steam games match only on an exact normalised title, so many standalone games keep the neutral placeholder cover rather than risking a wrong match. Use *Customise* on the details page to set your own.
+* **Controller**: Big Picture supports D-pad, A, B, X, Start and bumpers. Remapping is not available. The rest of the app is mouse / keyboard.
+* **Accessibility**: egui exposes basic AccessKit information; full screen-reader support is not a goal of this release.
+* **Windows on Arm and 32-bit** are not built or tested; the release is x64.
+* **Code signing**: binaries are unsigned, so SmartScreen may warn on first run.
+* **Auto-update** is intentionally not implemented; the update check only tells you when a newer release exists.
+* **Light theme** is a first-class palette but received less visual polish than the dark theme.
