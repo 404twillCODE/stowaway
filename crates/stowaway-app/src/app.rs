@@ -2139,7 +2139,8 @@ impl App {
             let first = self
                 .games
                 .iter()
-                .find(|g| g.favorite || g.last_played.is_some())
+                .filter(|g| g.is_available() && g.last_played.is_some() && g.description.is_some())
+                .max_by_key(|g| g.last_played)
                 .or_else(|| self.games.first())
                 .map(|g| g.id)
                 .unwrap_or(0);
