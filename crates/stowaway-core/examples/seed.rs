@@ -58,6 +58,17 @@ fn main() {
     st.watch_filesystem = false;
     st.auto_backup = false;
     st.save(&db);
+    if let Ok(exe) = std::env::var("SEED_MANUAL_EXE") {
+        let id = db
+            .add_manual_game(
+                "Smoke Test Game",
+                std::path::Path::new(&exe),
+                "-n 12 127.0.0.1",
+            )
+            .unwrap();
+        println!("manual game id {id}");
+        return;
+    }
     let plats = [
         Platform::Steam,
         Platform::Epic,

@@ -255,10 +255,13 @@ fn hero(app: &mut App, ui: &mut Ui, g: Option<&Game>) {
                 w::gradient(
                     &clip,
                     rect,
-                    with_alpha(w::hsl(h, 0.35, 0.18), a),
-                    with_alpha(w::hsl(h + 40.0, 0.35, 0.11), a),
+                    with_alpha(w::hsl(h, 0.35, if pal.dark { 0.18 } else { 0.84 }), a),
+                    with_alpha(
+                        w::hsl(h + 40.0, 0.35, if pal.dark { 0.11 } else { 0.90 }),
+                        a,
+                    ),
                     with_alpha(pal.bg1, a),
-                    with_alpha(w::hsl(h, 0.3, 0.12), a),
+                    with_alpha(w::hsl(h, 0.3, if pal.dark { 0.12 } else { 0.88 }), a),
                 );
             }
         }

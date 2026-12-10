@@ -10,13 +10,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-56 tests in `stowaway-core` pass, covering: VDF / manifest parsing (including malformed input), every platform detector against fixture manifests, classifier scoring and the review threshold, deduplication across platforms and re-scans, multiple installs per game, tombstoning removed games, database schema, corrupt-database quarantine, backup and restore validation, session recording, deep scan (cancel, pause, exclusions, junction loops, cache hits), launch command validation and URI allow-list, the process tracker lifecycle against a real spawned process, metadata text handling, and path normalisation.
+57 tests in `stowaway-core` pass, covering: VDF / manifest parsing (including malformed input), fixture tests for the Steam, Epic, EA, Battle.net, Riot, Xbox and emulator detectors (the GOG, Amazon, Rockstar, Ubisoft, itch.io, registry and shortcut detectors have no unit tests), classifier scoring and the review threshold, deduplication across platforms and re-scans, multiple installs per game, tombstoning removed games, database schema, corrupt-database quarantine, backup and restore validation, session recording, deep scan (cancel, pause, exclusions, junction loops, cache hits), launch command validation and URI allow-list, the process tracker lifecycle against a real spawned process, metadata text handling, and path normalisation.
 
 CI (`.github/workflows/ci.yml`) runs format, clippy with warnings denied, tests and a release build on `windows-latest` for every push and pull request.
 
 ## Real-machine verification
 
-Quick scan on the development machine found 111 games across Steam (two library folders on two drives), Ubisoft Connect, Riot Games and standalone / itch folders in about 0.5 to 10 seconds depending on cache warmth. Launcher executables and tools (Steam client, Epic launcher, Riot Client, Vanguard, Rockstar launcher) were initially false positives and are now hard negatives in the classifier, covered by tests. Four uncertain finds correctly went to the review queue.
+Quick scan on the development machine found over a hundred games across Steam (two library folders on two drives), Ubisoft Connect, Riot Games and standalone / itch folders in about 0.5 to 10 seconds depending on cache warmth. Launcher executables and tools (Steam client, Epic launcher, Riot Client, Vanguard, Rockstar launcher) were initially false positives and are now hard negatives in the classifier, covered by tests. Four uncertain finds correctly went to the review queue.
 
 ## Stress and performance
 
@@ -37,4 +37,4 @@ The installer was built with Inno Setup, installed silently into a scratch folde
 
 ## Not covered
 
-Interactive pointer and keyboard flows were verified through rendered screenshots of every page and the automated tests, not through a scripted GUI driver. Launching a game from the UI and gamepad input were not exercised end to end on this machine. See [Supported platforms](SUPPORTED_PLATFORMS.md) for launchers that could only be fixture-tested.
+Pointer and keyboard flows were verified through rendered screenshots of every page and the automated tests, not through a scripted GUI driver. Gamepad input and tray-icon clicks were not exercised on this machine. See [Supported platforms](SUPPORTED_PLATFORMS.md) for launchers that could only be fixture-tested.

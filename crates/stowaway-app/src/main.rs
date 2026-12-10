@@ -108,7 +108,7 @@ fn main() -> eframe::Result {
         .with_min_inner_size([940.0, 600.0])
         .with_decorations(false)
         .with_icon(icon)
-        .with_visible(!start_hidden);
+        .with_visible(true);
     if let Ok(env) = std::env::var("STOWAWAY_WINDOW") {
         // dev/testing aid: "WxH"
         if let Some((w, h)) = env.split_once('x') {

@@ -10,3 +10,8 @@
 * **Code signing**: binaries are unsigned, so SmartScreen may warn on first run.
 * **Auto-update** is intentionally not implemented; the update check only tells you when a newer release exists.
 * **Light theme** is a first-class palette but received less visual polish than the dark theme.
+* **Removing a game that a launcher manages** (Steam, Epic, ...) hides it permanently, because a rescan would otherwise re-add it. There is no undo button yet; manually added games are deleted from the database outright. Files on disk are never touched either way.
+* **Restoring a backup** replaces the library; desktop shortcuts created earlier (`--launch <id>`) and in-flight artwork lookups refer to the old game ids and may point at the wrong game afterwards. Restore is refused while a game is running.
+* **Network-path blocking** for manually added executables does not cover every UNC spelling or mapped drive letters.
+* **Force quit** uses the process id seen at the last poll (at most 1.5 s old); in the unlikely event of id reuse in that window an unrelated process could be targeted.
+* **Desktop shortcuts** are placed in `%USERPROFILE%\Desktop`, which is wrong when OneDrive redirects the Desktop folder.

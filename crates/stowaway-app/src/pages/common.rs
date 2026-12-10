@@ -624,10 +624,10 @@ pub fn banner(app: &mut App, ui: &mut Ui, g: Option<&Game>, height: f32) -> Rect
             w::gradient(
                 ui.painter(),
                 rect,
-                w::hsl(h, 0.35, 0.16),
-                w::hsl(h + 40.0, 0.35, 0.10),
+                w::hsl(h, 0.35, if pal.dark { 0.16 } else { 0.84 }),
+                w::hsl(h + 40.0, 0.35, if pal.dark { 0.10 } else { 0.90 }),
                 pal.bg1,
-                w::hsl(h, 0.3, 0.12),
+                w::hsl(h, 0.3, if pal.dark { 0.12 } else { 0.88 }),
             );
         }
     }

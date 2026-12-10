@@ -237,6 +237,7 @@ pub struct App {
     pub discord: Option<crate::discord::Discord>,
     pub exe_path: PathBuf,
     pub window_hidden: bool,
+    started_hidden: bool,
 }
 
 pub fn greeting() -> (&'static str, &'static str) {
@@ -314,6 +315,7 @@ impl App {
             discord: None,
             exe_path,
             window_hidden: start_hidden,
+            started_hidden: false,
         };
         app.reload();
         let first_run = !settings_v.first_run_done;
@@ -1321,7 +1323,7 @@ impl App {
                     Dialog::ConfirmRemove(id) => {
                         let name = games.iter().find(|g| g.id == *id).map(|g| g.display_title().to_string()).unwrap_or_default();
                         ui.label(format!("{name} will disappear from your library."));
-                        ui.label(w::dim("Game files on disk are never deleted. If a launcher still reports this game it can reappear after a scan; use Hide to keep it away permanently."));
+                        ui.label(w::dim("Game files on disk are never deleted. Games managed by a launcher stay out of the library after a rescan; use Hide instead if you may want it back."));
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             if w::accent_button(ui, "Remove", Some(Icon::Trash), true).clicked() {
@@ -1830,6 +1832,13 @@ impl App {
     }
 
     fn restore_backup(&mut self, path: PathBuf) {
+        if !self.running.is_empty() {
+            self.toast(
+                "Close your running games before restoring a backup.",
+                ToastKind::Error,
+            );
+            return;
+        }
         if let Err(e) = Db::validate_backup(&path) {
             self.toast(format!("That backup cannot be used: {e}"), ToastKind::Error);
             return;
@@ -1966,6 +1975,16 @@ impl eframe::App for App {
 
 impl App {
     fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.window_hidden && !self.started_hidden {
+            // The window must exist to be shown later from the tray, so it is created normally
+            // and hidden once eframe has finished its own first-frame show.
+            if ctx.input(|i| i.time) > 0.6 {
+                self.started_hidden = true;
+                crate::win::hide_window();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
         self.pump_backend(ctx);
         self.art.pump(ctx);
         self.handle_close(ctx);
@@ -2016,6 +2035,7 @@ impl App {
         self.toasts_ui(ctx);
         self.run_actions(ctx);
         self.dev_screenshots(ctx);
+        self.dev_autoplay(ctx);
         // periodic light work: drive list refresh only while Discovery is open
         let now = ctx.input(|i| i.time);
         if self.page == Page::Discovery && now - self.drives_checked > 3.0 {
@@ -2026,6 +2046,29 @@ impl App {
 }
 
 impl App {
+    /// Developer aid: `STOWAWAY_AUTOPLAY=<game id>` presses Play after startup and quits 30 s later.
+    fn dev_autoplay(&mut self, ctx: &egui::Context) {
+        let Ok(id) = std::env::var("STOWAWAY_AUTOPLAY") else {
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        let started = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("autoplay"))
+                .unwrap_or(false)
+        });
+        if !started && now > 3.0 {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("autoplay"), true));
+            if let Ok(id) = id.parse::<i64>() {
+                self.actions.push(Action::Play(id));
+            }
+        }
+        if now > 30.0 {
+            self.quitting = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// Developer aid: `STOWAWAY_BENCH=<file>` records per-frame UI cost on Library and Home, then exits.
     fn dev_bench(&mut self, ctx: &egui::Context, dt: std::time::Duration) {
         use std::sync::Mutex;
@@ -2136,6 +2179,7 @@ impl App {
             }
             let pg = pages[step];
             self.bigpicture = false;
+            self.dialog = Dialog::None;
             let first = self
                 .games
                 .iter()
@@ -2153,6 +2197,14 @@ impl App {
                 "stats" => self.page = Page::Stats,
                 "settings" => self.page = Page::Settings,
                 "bigpicture" => self.bigpicture = true,
+                "dialog" => {
+                    self.page = Page::Library;
+                    self.dialog = Dialog::AddGame {
+                        title: "My Game".into(),
+                        exe: String::new(),
+                        args: String::new(),
+                    };
+                }
                 _ => {}
             }
             self.page_t0 = now - 1.0;

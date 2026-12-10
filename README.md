@@ -26,7 +26,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 | **Platforms** | **Big Picture** |
 | ![Platforms](docs/screenshots/platforms.png) | ![Big Picture](docs/screenshots/bigpicture.png) |
 
-(Screenshots are of a real library on the development machine, captured by the app itself.)
+(Screenshots were captured by the app itself from a generated demo library with made-up titles; covers shown are the neutral placeholders Stowaway uses when no artwork is available. With real games, covers, backgrounds and logos come from Steam and your own images.)
 
 ## Install
 
