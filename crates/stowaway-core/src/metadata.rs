@@ -1,0 +1,537 @@
+//! Metadata and artwork. Sources, in order: Steam's local library cache (offline),
+//! the public Steam Store API/CDN (no key), and SteamGridDB (user-supplied key).
+//! Nothing is invented: a game with no confident match simply has no metadata.
+
+use crate::db::{ArtSlot, Db, MetadataUpdate};
+use crate::model::normalize_title;
+use crossbeam_channel::{unbounded, Receiver, Sender};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct MetaRequest {
+    pub game_id: i64,
+    pub title: String,
+    pub steam_appid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MetaSettings {
+    pub online: bool,
+    pub steamgriddb_key: String,
+}
+
+pub enum MetaCmd {
+    Enqueue(Vec<MetaRequest>),
+    /// Re-fetch even if checked before.
+    Refresh(MetaRequest),
+    Shutdown,
+}
+
+pub struct MetadataService {
+    tx: Sender<MetaCmd>,
+}
+
+impl MetadataService {
+    pub fn start(
+        db_path: PathBuf,
+        art_dir: PathBuf,
+        settings: Arc<dyn Fn() -> MetaSettings + Send + Sync>,
+        on_update: Arc<dyn Fn(i64) + Send + Sync>,
+    ) -> MetadataService {
+        let (tx, rx) = unbounded();
+        std::thread::Builder::new()
+            .name("metadata".into())
+            .spawn(move || worker(rx, db_path, art_dir, settings, on_update))
+            .expect("spawn metadata worker");
+        MetadataService { tx }
+    }
+    pub fn send(&self, c: MetaCmd) {
+        let _ = self.tx.send(c);
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .user_agent("Stowaway-GameLauncher")
+        .build()
+        .into()
+}
+
+#[derive(Debug)]
+enum NetErr {
+    /// Definitive "not there" (404, no results) — do not retry.
+    Missing,
+    /// Offline, timeout, 5xx, rate limit — try again later.
+    Transient(String),
+}
+
+fn classify_err(e: ureq::Error) -> NetErr {
+    match e {
+        ureq::Error::StatusCode(404) | ureq::Error::StatusCode(403) => NetErr::Missing,
+        other => NetErr::Transient(other.to_string()),
+    }
+}
+
+fn http_json(ag: &ureq::Agent, url: &str, bearer: Option<&str>) -> Result<Value, NetErr> {
+    let mut req = ag.get(url);
+    if let Some(k) = bearer {
+        req = req.header("Authorization", &format!("Bearer {k}"));
+    }
+    let mut resp = req.call().map_err(classify_err)?;
+    let text = resp.body_mut().read_to_string().map_err(|e| NetErr::Transient(e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| NetErr::Transient(format!("bad json: {e}")))
+}
+
+fn http_bytes(ag: &ureq::Agent, url: &str) -> Result<Vec<u8>, NetErr> {
+    let mut resp = ag.get(url).call().map_err(classify_err)?;
+    resp.body_mut()
+        .with_config()
+        .limit(25 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| NetErr::Transient(e.to_string()))
+}
+
+pub fn url_encode(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+            _ => o.push_str(&format!("%{b:02X}")),
+        }
+    }
+    o
+}
+
+pub fn strip_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => {
+                in_tag = true;
+                out.push(' ');
+            }
+            '>' => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&reg;", "®")
+        .replace("&trade;", "™");
+    let t = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 1500 {
+        t.chars().take(1500).collect::<String>() + "…"
+    } else {
+        t
+    }
+}
+
+fn image_ext(b: &[u8]) -> Option<&'static str> {
+    if b.len() < 512 {
+        return None;
+    }
+    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("png")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Saves validated image bytes as `<art>/<game>/<slot>.<ext>` and records the path.
+fn store_art(db: &Db, art_dir: &Path, game: i64, slot: ArtSlot, name: &str, bytes: &[u8]) -> bool {
+    let Some(ext) = image_ext(bytes) else { return false };
+    let dir = art_dir.join(game.to_string());
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let path = dir.join(format!("{name}.{ext}"));
+    // remove stale variants with another extension
+    for e in ["jpg", "png", "webp"] {
+        let _ = std::fs::remove_file(dir.join(format!("{name}.{e}")));
+    }
+    if std::fs::write(&path, bytes).is_err() {
+        return false;
+    }
+    db.set_provider_art(game, slot, &path).is_ok()
+}
+
+/// Looks for a file called `name` within `dir`, up to two levels (Steam's cache nests by hash).
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        if e.path().is_dir() {
+            let p = e.path().join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn local_steam_art(appid: u32) -> [Option<PathBuf>; 4] {
+    let Some(root) = crate::detect::steam::steam_root() else { return [None, None, None, None] };
+    let dir = root.join("appcache").join("librarycache").join(appid.to_string());
+    if !dir.is_dir() {
+        return [None, None, None, None];
+    }
+    [
+        find_file(&dir, "library_600x900.jpg"),
+        find_file(&dir, "library_hero.jpg"),
+        find_file(&dir, "logo.png"),
+        find_file(&dir, "header.jpg"),
+    ]
+}
+
+struct Throttle {
+    last: Instant,
+    gap: Duration,
+}
+impl Throttle {
+    fn wait(&mut self) {
+        let el = self.last.elapsed();
+        if el < self.gap {
+            std::thread::sleep(self.gap - el);
+        }
+        self.last = Instant::now();
+    }
+}
+
+fn resolve_appid(db: &Db, ag: &ureq::Agent, th: &mut Throttle, title: &str) -> Result<Option<u32>, NetErr> {
+    let key = format!("steam:search:{}", normalize_title(title));
+    if let Ok(Some((body, at))) = db.meta_get(&key) {
+        if crate::model::now_ts() - at < 30 * 86400 {
+            return Ok(body.parse().ok());
+        }
+    }
+    th.wait();
+    let url = format!("https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US", url_encode(title));
+    let v = http_json(ag, &url, None)?;
+    let want = normalize_title(title);
+    let hit = v
+        .get("items")
+        .and_then(|i| i.as_array())
+        .and_then(|a| {
+            a.iter().find(|it| it.get("name").and_then(|n| n.as_str()).is_some_and(|n| normalize_title(n) == want))
+        })
+        .and_then(|it| it.get("id").and_then(|i| i.as_u64()))
+        .map(|i| i as u32);
+    let _ = db.meta_put(&key, &hit.map(|h| h.to_string()).unwrap_or_default());
+    Ok(hit)
+}
+
+fn steam_details(db: &Db, ag: &ureq::Agent, th: &mut Throttle, appid: u32) -> Result<Option<MetadataUpdate>, NetErr> {
+    let key = format!("steam:app:{appid}");
+    let cached = db.meta_get(&key).ok().flatten().filter(|(_, at)| crate::model::now_ts() - at < 30 * 86400);
+    let v: Value = match cached {
+        Some((body, _)) => serde_json::from_str(&body).unwrap_or(Value::Null),
+        None => {
+            th.wait();
+            let v = http_json(ag, &format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=english"), None)?;
+            let _ = db.meta_put(&key, &v.to_string());
+            v
+        }
+    };
+    let data = v.get(appid.to_string()).filter(|e| e.get("success").and_then(|s| s.as_bool()) == Some(true)).and_then(|e| e.get("data"));
+    let Some(d) = data else { return Ok(None) };
+    let s = |k: &str| d.get(k).and_then(|x| x.as_str()).map(|x| x.to_string());
+    let list = |k: &str| -> Option<String> {
+        let a = d.get(k)?.as_array()?;
+        let j = a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ");
+        (!j.is_empty()).then_some(j)
+    };
+    let genres: Vec<String> = d
+        .get("genres")
+        .and_then(|g| g.as_array())
+        .map(|a| a.iter().filter_map(|g| g.get("description").and_then(|x| x.as_str()).map(String::from)).collect())
+        .unwrap_or_default();
+    Ok(Some(MetadataUpdate {
+        description: s("short_description").map(|t| strip_html(&t)).filter(|t| !t.is_empty()),
+        developer: list("developers"),
+        publisher: list("publishers"),
+        release_date: d
+            .get("release_date")
+            .filter(|r| r.get("coming_soon").and_then(|c| c.as_bool()) != Some(true))
+            .and_then(|r| r.get("date"))
+            .and_then(|x| x.as_str())
+            .map(String::from)
+            .filter(|t| !t.is_empty()),
+        genres,
+        source: Some("Steam Store".into()),
+    }))
+}
+
+fn sgdb_art(
+    ag: &ureq::Agent,
+    th: &mut Throttle,
+    key: &str,
+    title: &str,
+    appid: Option<u32>,
+    kind: &str, // grids | heroes | logos
+) -> Result<Option<String>, NetErr> {
+    let extra = if kind == "grids" { "?dimensions=600x900&types=static" } else { "?types=static" };
+    th.wait();
+    let url = if let Some(id) = appid {
+        format!("https://www.steamgriddb.com/api/v2/{kind}/steam/{id}{extra}")
+    } else {
+        let s = http_json(ag, &format!("https://www.steamgriddb.com/api/v2/search/autocomplete/{}", url_encode(title)), Some(key))?;
+        let want = normalize_title(title);
+        let id = s
+            .get("data")
+            .and_then(|d| d.as_array())
+            .and_then(|a| a.iter().find(|g| g.get("name").and_then(|n| n.as_str()).is_some_and(|n| normalize_title(n) == want)))
+            .and_then(|g| g.get("id").and_then(|i| i.as_u64()));
+        let Some(id) = id else { return Ok(None) };
+        th.wait();
+        format!("https://www.steamgriddb.com/api/v2/{kind}/game/{id}{extra}")
+    };
+    let v = http_json(ag, &url, Some(key))?;
+    Ok(v.get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|a| a.first())
+        .and_then(|g| g.get("url"))
+        .and_then(|u| u.as_str())
+        .filter(|u| u.starts_with("https://"))
+        .map(String::from))
+}
+
+/// Processes one game. Returns `(changed, network_failed)`.
+fn process(
+    db: &Db,
+    ag: &ureq::Agent,
+    th: &mut Throttle,
+    art_dir: &Path,
+    req: &MetaRequest,
+    set: &MetaSettings,
+) -> (bool, bool) {
+    let mut changed = false;
+    let mut net_failed = false;
+    let mut appid = req.steam_appid;
+    let (cover0, bg0, logo0) = db.game_art(req.game_id).unwrap_or((None, None, None));
+    let have = |p: &Option<PathBuf>| p.as_ref().is_some_and(|p| p.exists());
+    let (mut have_cover, mut have_bg, mut have_logo) = (have(&cover0), have(&bg0), have(&logo0));
+
+    // 1. local Steam library cache — works offline
+    if let Some(id) = appid {
+        let [cover, hero, logo, header] = local_steam_art(id);
+        let read = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::read(p).ok());
+        if !have_cover {
+            if let Some(b) = read(&cover).or_else(|| read(&header)) {
+                have_cover = store_art(db, art_dir, req.game_id, ArtSlot::Cover, "cover", &b);
+                changed |= have_cover;
+            }
+        }
+        if !have_bg {
+            if let Some(b) = read(&hero) {
+                have_bg = store_art(db, art_dir, req.game_id, ArtSlot::Background, "background", &b);
+                changed |= have_bg;
+            }
+        }
+        if !have_logo {
+            if let Some(b) = read(&logo) {
+                have_logo = store_art(db, art_dir, req.game_id, ArtSlot::Logo, "logo", &b);
+                changed |= have_logo;
+            }
+        }
+    }
+
+    if set.online {
+        // 2. Steam store: resolve id for non-Steam games only on an exact title match
+        if appid.is_none() {
+            match resolve_appid(db, ag, th, &req.title) {
+                Ok(id) => appid = id,
+                Err(NetErr::Transient(e)) => {
+                    tracing::debug!("metadata lookup failed: {e}");
+                    net_failed = true;
+                }
+                Err(NetErr::Missing) => {}
+            }
+        }
+        if let (Some(id), false) = (appid, net_failed) {
+            match steam_details(db, ag, th, id) {
+                Ok(Some(m)) => {
+                    if db.set_metadata(req.game_id, &m).is_ok() {
+                        changed = true;
+                    }
+                }
+                Ok(None) => {}
+                Err(NetErr::Transient(e)) => {
+                    tracing::debug!("steam details failed: {e}");
+                    net_failed = true;
+                }
+                Err(NetErr::Missing) => {}
+            }
+            let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}");
+            let wants: [(bool, ArtSlot, &str, &[&str]); 3] = [
+                (have_cover, ArtSlot::Cover, "cover", &["library_600x900.jpg", "header.jpg"]),
+                (have_bg, ArtSlot::Background, "background", &["library_hero.jpg", "page_bg_generated_v6b.jpg"]),
+                (have_logo, ArtSlot::Logo, "logo", &["logo.png"]),
+            ];
+            for (have_it, slot, name, files) in wants {
+                if have_it || net_failed {
+                    continue;
+                }
+                for f in files {
+                    th.wait();
+                    match http_bytes(ag, &format!("{cdn}/{f}")) {
+                        Ok(b) => {
+                            if store_art(db, art_dir, req.game_id, slot, name, &b) {
+                                changed = true;
+                                match slot {
+                                    ArtSlot::Cover => have_cover = true,
+                                    ArtSlot::Background => have_bg = true,
+                                    ArtSlot::Logo => have_logo = true,
+                                }
+                                break;
+                            }
+                        }
+                        Err(NetErr::Missing) => continue,
+                        Err(NetErr::Transient(e)) => {
+                            tracing::debug!("art download failed: {e}");
+                            net_failed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        // 3. SteamGridDB for what is still missing (requires the user's key)
+        if !set.steamgriddb_key.is_empty() && !net_failed {
+            let key = set.steamgriddb_key.as_str();
+            for (have_it, slot, name, kind) in [
+                (have_cover, ArtSlot::Cover, "cover", "grids"),
+                (have_bg, ArtSlot::Background, "background", "heroes"),
+                (have_logo, ArtSlot::Logo, "logo", "logos"),
+            ] {
+                if have_it {
+                    continue;
+                }
+                match sgdb_art(ag, th, key, &req.title, appid, kind) {
+                    Ok(Some(url)) => {
+                        th.wait();
+                        if let Ok(b) = http_bytes(ag, &url) {
+                            changed |= store_art(db, art_dir, req.game_id, slot, name, &b);
+                        }
+                    }
+                    Ok(None) | Err(NetErr::Missing) => {}
+                    Err(NetErr::Transient(_)) => {
+                        net_failed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    (changed, net_failed)
+}
+
+fn worker(
+    rx: Receiver<MetaCmd>,
+    db_path: PathBuf,
+    art_dir: PathBuf,
+    settings: Arc<dyn Fn() -> MetaSettings + Send + Sync>,
+    on_update: Arc<dyn Fn(i64) + Send + Sync>,
+) {
+    let Ok(db) = Db::open(&db_path) else { return };
+    let ag = agent();
+    let mut th = Throttle { last: Instant::now() - Duration::from_secs(10), gap: Duration::from_millis(1300) };
+    let mut queue: std::collections::VecDeque<MetaRequest> = Default::default();
+    let mut backoff_until: Option<Instant> = None;
+    loop {
+        // drain commands
+        let cmd = if queue.is_empty() || backoff_until.is_some_and(|t| Instant::now() < t) {
+            match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok(c) => Some(c),
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => None,
+                Err(_) => return,
+            }
+        } else {
+            rx.try_recv().ok()
+        };
+        match cmd {
+            Some(MetaCmd::Shutdown) => return,
+            Some(MetaCmd::Enqueue(v)) => queue.extend(v),
+            Some(MetaCmd::Refresh(r)) => {
+                backoff_until = None;
+                queue.push_front(r);
+            }
+            None => {}
+        }
+        if backoff_until.is_some_and(|t| Instant::now() < t) {
+            continue;
+        }
+        let Some(req) = queue.pop_front() else { continue };
+        let set = settings();
+        let (changed, net_failed) = process(&db, &ag, &mut th, &art_dir, &req, &set);
+        if net_failed {
+            // Offline or rate-limited: pause for a while and leave the game unchecked for the next run.
+            backoff_until = Some(Instant::now() + Duration::from_secs(120));
+            queue.clear();
+        } else {
+            let _ = db.mark_meta_checked(req.game_id);
+        }
+        if changed {
+            on_update(req.game_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_html_and_entities() {
+        assert_eq!(strip_html("<b>Hello</b> &amp; welcome<br>to&nbsp;it"), "Hello & welcome to it");
+        assert!(strip_html(&"a".repeat(3000)).chars().count() <= 1501);
+    }
+
+    #[test]
+    fn url_encoding() {
+        assert_eq!(url_encode("Hades II"), "Hades%20II");
+        assert_eq!(url_encode("a&b=c"), "a%26b%3Dc");
+    }
+
+    #[test]
+    fn image_validation_rejects_junk() {
+        assert_eq!(image_ext(&vec![0xFF, 0xD8, 0xFF, 0xE0].into_iter().chain(vec![0u8; 600]).collect::<Vec<_>>()), Some("jpg"));
+        assert_eq!(image_ext(b"<html>not an image</html>"), None);
+        assert_eq!(image_ext(&vec![0u8; 2000]), None);
+    }
+
+    #[test]
+    fn offline_processing_uses_local_art_and_never_invents_data() {
+        let dir = crate::testutil::tmp().unwrap();
+        let db = Db::open(&dir.path().join("x.db")).unwrap();
+        let ag = agent();
+        let mut th = Throttle { last: Instant::now(), gap: Duration::ZERO };
+        let set = MetaSettings { online: false, steamgriddb_key: String::new() };
+        let mut db2 = Db::open(&dir.path().join("x.db")).unwrap();
+        let mut d = crate::model::Discovered::new(crate::model::Platform::Gog, "Obscure Thing", crate::model::Launch::Uri("goggalaxy://x".into()), "t");
+        d.external_id = Some("1".into());
+        let (g, _, _) = db2.upsert_discovered(&d).unwrap();
+        let req = MetaRequest { game_id: g, title: "Obscure Thing".into(), steam_appid: None };
+        let (changed, failed) = process(&db, &ag, &mut th, dir.path(), &req, &set);
+        assert!(!changed && !failed);
+        let games = db.load_games().unwrap();
+        assert!(games[0].description.is_none() && games[0].cover_path.is_none());
+    }
+}

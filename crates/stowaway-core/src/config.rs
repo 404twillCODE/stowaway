@@ -1,0 +1,162 @@
+//! User settings, stored as one JSON blob in the database. Every field has a
+//! default so old/partial blobs always load.
+
+use crate::db::Db;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewMode {
+    Grid,
+    List,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScanSpeed {
+    /// Gentle on the disk: one worker, longer pauses.
+    Low,
+    Normal,
+    /// Faster, more concurrent.
+    High,
+}
+
+impl ScanSpeed {
+    pub fn workers(self) -> usize {
+        match self {
+            ScanSpeed::Low => 1,
+            ScanSpeed::Normal => 2,
+            ScanSpeed::High => 4,
+        }
+    }
+    /// Sleep applied every `batch` directory entries.
+    pub fn pause(self) -> std::time::Duration {
+        match self {
+            ScanSpeed::Low => std::time::Duration::from_millis(8),
+            ScanSpeed::Normal => std::time::Duration::from_millis(2),
+            ScanSpeed::High => std::time::Duration::from_millis(0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmulatorConfig {
+    pub name: String,
+    pub exe: String,
+    pub rom_dir: String,
+    /// Space/comma separated extensions, e.g. "iso cue chd".
+    pub extensions: String,
+    /// Arguments; `{rom}` is replaced with the quoted ROM path.
+    pub args: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub emulators: Vec<EmulatorConfig>,
+    pub theme: Theme,
+    /// Index into the accent palette.
+    pub accent: usize,
+    pub reduce_motion: bool,
+    pub ui_scale: f32,
+    pub view_mode: ViewMode,
+    pub card_size: f32,
+    pub start_with_windows: bool,
+    pub start_minimized: bool,
+    pub close_to_tray: bool,
+    pub minimize_on_launch: bool,
+    pub auto_scan_on_start: bool,
+    pub watch_filesystem: bool,
+    pub pause_scans_while_playing: bool,
+    pub scan_speed: ScanSpeed,
+    pub online_metadata: bool,
+    pub steamgriddb_key: String,
+    pub disabled_platforms: Vec<String>,
+    pub auto_backup: bool,
+    pub backups_to_keep: usize,
+    pub last_backup: i64,
+    pub check_updates: bool,
+    pub discord_enabled: bool,
+    pub discord_client_id: String,
+    pub first_run_done: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            emulators: Vec::new(),
+            theme: Theme::Dark,
+            accent: 0,
+            reduce_motion: false,
+            ui_scale: 1.0,
+            view_mode: ViewMode::Grid,
+            card_size: 1.0,
+            start_with_windows: false,
+            start_minimized: false,
+            close_to_tray: false,
+            minimize_on_launch: false,
+            auto_scan_on_start: true,
+            watch_filesystem: true,
+            pause_scans_while_playing: true,
+            scan_speed: ScanSpeed::Normal,
+            online_metadata: true,
+            steamgriddb_key: String::new(),
+            disabled_platforms: Vec::new(),
+            auto_backup: true,
+            backups_to_keep: 5,
+            last_backup: 0,
+            check_updates: false,
+            discord_enabled: false,
+            discord_client_id: String::new(),
+            first_run_done: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(db: &Db) -> Settings {
+        db.setting_get("settings")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self, db: &Db) {
+        match serde_json::to_string(self) {
+            Ok(s) => {
+                if let Err(e) = db.setting_set("settings", &s) {
+                    tracing::warn!("saving settings failed: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("serialising settings failed: {e}"),
+        }
+    }
+    pub fn platform_enabled(&self, p: crate::model::Platform) -> bool {
+        !self.disabled_platforms.iter().any(|d| d == p.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_blob_loads_with_defaults() {
+        let db = Db::open_memory().unwrap();
+        db.setting_set("settings", r#"{"accent":3,"theme":"Light"}"#).unwrap();
+        let s = Settings::load(&db);
+        assert_eq!(s.accent, 3);
+        assert_eq!(s.theme, Theme::Light);
+        assert!(s.auto_scan_on_start);
+    }
+    #[test]
+    fn garbage_blob_falls_back() {
+        let db = Db::open_memory().unwrap();
+        db.setting_set("settings", "{{{").unwrap();
+        assert_eq!(Settings::load(&db).accent, 0);
+    }
+}
