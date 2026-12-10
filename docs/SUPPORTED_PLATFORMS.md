@@ -16,6 +16,7 @@
 | Amazon Games | `GameInstallInfo.sqlite` | Game executable | Untested |
 | itch.io | `butler.db` and the itch app library folder | Game executable | Folder detection verified on real data; the app database was not present |
 | Standalone / portable | Classifier over Start Menu, Desktop shortcuts, uninstall registry, watched folders, deep scan | Game executable | Verified on real data |
+| Tarkov / Tarkov Arena (standalone entries) | Existing registry, shortcut and folder discovery | Opens Battlestate Games Launcher; select the game and press Play there | Redirect logic unit-tested; live game launch needs manual verification |
 | Emulators and ROM libraries | User-configured emulator, ROM folder, extensions and argument template | Emulator executable with ROM argument | Unit-tested; no emulator configured on the dev machine |
 
 Platforms that could not be tested against a real install on the development machine are marked above. Reports with a sample manifest are welcome as issues.

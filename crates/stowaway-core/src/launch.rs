@@ -5,6 +5,8 @@ use crate::model::*;
 use crate::util;
 use std::path::{Path, PathBuf};
 
+mod battlestate;
+
 #[derive(Debug, Clone)]
 pub struct LaunchOutcome {
     pub pid: Option<u32>,
@@ -63,6 +65,11 @@ pub fn launch(install: &Install) -> Result<LaunchOutcome, String> {
                 None => "This game is marked as unavailable.".into(),
             },
         );
+    }
+    if let Some((redirected, note)) = battlestate::redirect(install)? {
+        let mut outcome = launch(&redirected)?;
+        outcome.note = Some(note);
+        return Ok(outcome);
     }
     match &install.launch {
         Launch::Uri(u) => {
@@ -266,7 +273,7 @@ pub fn set_run_at_startup(enabled: bool, exe: &Path, minimized: bool) -> Result<
 mod tests {
     use super::*;
 
-    fn install(launch: Launch, available: bool) -> Install {
+    pub(super) fn install(launch: Launch, available: bool) -> Install {
         Install {
             id: 1,
             game_id: 1,

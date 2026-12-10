@@ -194,23 +194,33 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+fn steam_art_in(cache: &Path, appid: u32) -> [Option<PathBuf>; 4] {
+    let dir = cache.join(appid.to_string());
+    let find = |names: &[&str]| {
+        names.iter().find_map(|name| {
+            find_file(&dir, name).or_else(|| {
+                let flat = cache.join(format!("{appid}_{name}"));
+                flat.is_file().then_some(flat)
+            })
+        })
+    };
+    [
+        find(&[
+            "library_600x900.jpg",
+            "library_600x900.png",
+            "library_600x900.webp",
+        ]),
+        find(&["library_hero.jpg", "library_hero.png", "library_hero.webp"]),
+        find(&["logo.png", "logo.webp"]),
+        find(&["library_header.jpg", "header.jpg", "header.png"]),
+    ]
+}
+
 fn local_steam_art(appid: u32) -> [Option<PathBuf>; 4] {
     let Some(root) = crate::detect::steam::steam_root() else {
         return [None, None, None, None];
     };
-    let dir = root
-        .join("appcache")
-        .join("librarycache")
-        .join(appid.to_string());
-    if !dir.is_dir() {
-        return [None, None, None, None];
-    }
-    [
-        find_file(&dir, "library_600x900.jpg"),
-        find_file(&dir, "library_hero.jpg"),
-        find_file(&dir, "logo.png"),
-        find_file(&dir, "header.jpg"),
-    ]
+    steam_art_in(&root.join("appcache/librarycache"), appid)
 }
 
 struct Throttle {
@@ -463,7 +473,11 @@ fn process(
                     have_cover,
                     ArtSlot::Cover,
                     "cover",
-                    &["library_600x900.jpg", "header.jpg"],
+                    &[
+                        "library_600x900.jpg",
+                        "library_600x900_2x.jpg",
+                        "header.jpg",
+                    ],
                 ),
                 (
                     have_bg,
@@ -640,6 +654,27 @@ mod tests {
         );
         assert_eq!(image_ext(b"<html>not an image</html>"), None);
         assert_eq!(image_ext(&vec![0u8; 2000]), None);
+    }
+
+    #[test]
+    fn steam_cache_supports_flat_and_nested_layouts_and_image_formats() {
+        let dir = crate::testutil::tmp().unwrap();
+        let cache = dir.path();
+        let flat = cache.join("123_library_600x900.png");
+        std::fs::write(&flat, b"fixture").unwrap();
+        assert_eq!(steam_art_in(cache, 123)[0].as_ref(), Some(&flat));
+        let nested = cache.join("456/hash");
+        std::fs::create_dir_all(&nested).unwrap();
+        for file in [
+            "library_600x900.webp",
+            "library_hero.jpg",
+            "logo.png",
+            "library_header.jpg",
+        ] {
+            std::fs::write(nested.join(file), b"fixture").unwrap();
+        }
+        assert!(steam_art_in(cache, 456).iter().all(Option::is_some));
+        assert!(steam_art_in(cache, 789).iter().all(Option::is_none));
     }
 
     #[test]

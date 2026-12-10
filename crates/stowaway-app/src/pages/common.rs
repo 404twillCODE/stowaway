@@ -127,18 +127,11 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
     let painter = ui.painter();
     match &art {
         Some(a) => {
-            painter.rect_filled(cover_rect, r, pal.bg2);
+            w::placeholder_cover(painter, cover_rect, g.display_title(), 8);
             w::image_cover(painter, cover_rect, a, 1.0, 8, 0.3);
         }
         None => {
-            let pending = g
-                .cover()
-                .is_some_and(|c| app.art.is_pending(c, crate::art::Kind::Cover));
-            if pending {
-                w::skeleton(ui, cover_rect, 8);
-            } else {
-                w::placeholder_cover(painter, cover_rect, g.display_title(), 8);
-            }
+            w::placeholder_cover(painter, cover_rect, g.display_title(), 8);
         }
     }
     let painter = ui.painter();

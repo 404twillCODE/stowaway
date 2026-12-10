@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Existing standalone Tarkov and Tarkov Arena entries open the official Battlestate Games Launcher to prepare authentication and BattlEye; the UI explains that Play must be pressed there.
+- Steam artwork lookup supports both flat and nested library caches, PNG/WebP covers, and library header images.
+- Missing or unreadable custom covers fall back to provider artwork and available backgrounds. Replaced artwork at the same path is reloaded.
+
+### Added
+- Every library tile has an immediate offline cover with landscape artwork and its game title while official artwork is missing or loading.
+- Windows CI builds are available as downloadable executable artifacts for seven days.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

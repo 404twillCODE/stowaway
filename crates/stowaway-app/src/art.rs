@@ -49,6 +49,8 @@ enum State {
 struct Slot {
     state: State,
     last_used: u64,
+    file_stamp: Option<(u64, std::time::SystemTime)>,
+    checked_at: std::time::Instant,
 }
 
 pub struct ArtCache {
@@ -158,9 +160,24 @@ impl ArtCache {
             Slot {
                 state: State::Pending,
                 last_used: frame,
+                file_stamp: file_stamp(path),
+                checked_at: std::time::Instant::now(),
             }
         });
         slot.last_used = frame;
+        // Covers can be repaired or replaced at the same path. Do not cache a
+        // decode failure (or an old texture) forever. Limit file stats per tile.
+        if !matches!(slot.state, State::Pending)
+            && slot.checked_at.elapsed() >= std::time::Duration::from_secs(2)
+        {
+            slot.checked_at = std::time::Instant::now();
+            let stamp = file_stamp(path);
+            if slot.file_stamp != stamp {
+                slot.file_stamp = stamp;
+                slot.state = State::Pending;
+                let _ = self.req_tx.send(key);
+            }
+        }
         match &slot.state {
             State::Ready { tex, size, at } => {
                 let fade = if animate {
@@ -181,15 +198,14 @@ impl ArtCache {
         }
     }
 
-    pub fn is_pending(&self, path: &Path, kind: Kind) -> bool {
-        self.slots
-            .get(&(path.to_path_buf(), kind))
-            .is_some_and(|s| matches!(s.state, State::Pending))
-    }
-
     pub fn clear(&mut self) {
         self.slots.clear();
     }
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 fn decode(path: &Path, max: u32) -> Option<(usize, usize, Vec<u8>)> {
@@ -217,4 +233,64 @@ fn decode(path: &Path, max: u32) -> Option<(usize, usize, Vec<u8>)> {
         rgba.height() as usize,
         rgba.into_raw(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn wait_for_decode(cache: &mut ArtCache, ctx: &egui::Context, path: &Path) {
+        let key = (path.to_path_buf(), Kind::Cover);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cache.pump(ctx);
+            if !matches!(cache.slots[&key].state, State::Pending) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "art decoder did not finish");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn repaired_and_deleted_art_at_the_same_path_is_reloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cover.png");
+        std::fs::write(&path, b"corrupt image").unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = ArtCache::new(&ctx);
+        assert!(cache.get(&ctx, &path, Kind::Cover, false).is_none());
+        wait_for_decode(&mut cache, &ctx, &path);
+        assert!(matches!(
+            cache.slots[&(path.clone(), Kind::Cover)].state,
+            State::Failed
+        ));
+
+        image::RgbaImage::new(24, 36).save(&path).unwrap();
+        cache
+            .slots
+            .get_mut(&(path.clone(), Kind::Cover))
+            .unwrap()
+            .checked_at = Instant::now() - Duration::from_secs(3);
+        assert!(cache.get(&ctx, &path, Kind::Cover, false).is_none());
+        wait_for_decode(&mut cache, &ctx, &path);
+        assert_eq!(
+            cache.get(&ctx, &path, Kind::Cover, false).unwrap().size,
+            Vec2::new(24.0, 36.0)
+        );
+
+        std::fs::remove_file(&path).unwrap();
+        cache
+            .slots
+            .get_mut(&(path.clone(), Kind::Cover))
+            .unwrap()
+            .checked_at = Instant::now() - Duration::from_secs(3);
+        assert!(cache.get(&ctx, &path, Kind::Cover, false).is_none());
+        wait_for_decode(&mut cache, &ctx, &path);
+        assert!(matches!(
+            cache.slots[&(path, Kind::Cover)].state,
+            State::Failed
+        ));
+    }
 }

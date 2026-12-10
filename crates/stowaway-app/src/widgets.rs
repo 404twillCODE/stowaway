@@ -76,7 +76,8 @@ pub fn hash_str(s: &str) -> u64 {
     h
 }
 
-/// Solid cover for games without artwork: deterministic hue, hatch texture and the initial.
+/// Offline cover: deterministic landscape artwork and a readable game title.
+/// Painted immediately, including while images load or when an image cannot decode.
 pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) {
     let h = hash_str(title);
     let pal = p();
@@ -84,30 +85,76 @@ pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) 
     let base = hsl(hue, 0.28, if pal.dark { 0.17 } else { 0.78 });
     let r = CornerRadius::same(round);
     painter.rect_filled(rect, r, base);
-    let hatch = hsl(hue, 0.30, if pal.dark { 0.22 } else { 0.72 });
-    let step = 14.0;
-    let mut x = rect.left() - rect.height();
-    let clip = painter.with_clip_rect(rect);
-    while x < rect.right() {
-        clip.line_segment(
-            [pos2(x, rect.bottom()), pos2(x + rect.height(), rect.top())],
-            Stroke::new(1.0, hatch),
-        );
-        x += step;
-    }
-    let initial = title
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "?".into());
-    let size = (rect.height().min(rect.width() * 1.6) * 0.42).max(14.0);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        initial,
-        theme::heading(size),
-        with_alpha(hsl(hue, 0.55, if pal.dark { 0.62 } else { 0.32 }), 230),
+    let ink = hsl(hue, 0.55, if pal.dark { 0.78 } else { 0.22 });
+    let art = rect.shrink(rect.width() * 0.08);
+    let clip = painter.with_clip_rect(art.intersect(painter.clip_rect()));
+    let sun = pos2(
+        art.left() + art.width() * 0.70,
+        art.top() + art.height() * 0.25,
     );
+    clip.circle_filled(sun, art.width() * 0.22, with_alpha(ink, 70));
+    for layer in 0..3 {
+        let y = art.top() + art.height() * (0.37 + layer as f32 * 0.09);
+        let peak = ((h >> (layer * 8)) % 40) as f32 / 100.0 + 0.25;
+        clip.add(Shape::convex_polygon(
+            vec![
+                pos2(art.left(), y + art.height() * 0.20),
+                pos2(art.left() + art.width() * peak, y),
+                pos2(art.right(), y + art.height() * 0.18),
+                art.right_bottom(),
+                art.left_bottom(),
+            ],
+            hsl(
+                (hue + layer as f32 * 18.0) % 360.0,
+                0.35,
+                if pal.dark {
+                    0.24 - layer as f32 * 0.035
+                } else {
+                    0.67 + layer as f32 * 0.04
+                },
+            ),
+            Stroke::NONE,
+        ));
+    }
+    let icon_size = rect.width() * if rect.width() < 70.0 { 0.5 } else { 0.22 };
+    icons::paint(
+        &clip,
+        Rect::from_center_size(
+            pos2(rect.center().x, art.top() + art.height() * 0.39),
+            vec2(icon_size, icon_size),
+        ),
+        Icon::Gamepad,
+        with_alpha(ink, 220),
+    );
+    if rect.width() >= 70.0 {
+        let mut job = egui::text::LayoutJob::single_section(
+            if title.trim().is_empty() {
+                "Untitled game".into()
+            } else {
+                title.to_string()
+            },
+            egui::TextFormat {
+                font_id: theme::heading((rect.width() * 0.13).clamp(11.0, 32.0)),
+                color: ink,
+                ..Default::default()
+            },
+        );
+        job.wrap = egui::text::TextWrapping {
+            max_width: art.width() * 0.90,
+            max_rows: 4,
+            break_anywhere: true,
+            ..Default::default()
+        };
+        let galley = clip.layout_job(job);
+        clip.galley(
+            pos2(
+                art.left() + art.width() * 0.05,
+                (art.bottom() - galley.size().y - art.height() * 0.05).max(art.center().y),
+            ),
+            galley,
+            ink,
+        );
+    }
 }
 
 pub fn hsl(h: f32, s: f32, l: f32) -> Color32 {
@@ -453,37 +500,6 @@ pub fn progress_bar(ui: &mut Ui, frac: f32, height: f32, indeterminate: bool) {
         if frac > 0.0 {
             ui.painter().rect_filled(fill, r, pal.accent);
         }
-    }
-}
-
-/// Loading shimmer block.
-pub fn skeleton(ui: &Ui, rect: Rect, round: u8) {
-    let pal = p();
-    let t = if theme::reduced() {
-        0.5
-    } else {
-        (ui.input(|i| i.time) as f32 * 0.9).fract()
-    };
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(round), pal.bg2);
-    let x = egui::lerp((rect.left() - rect.width() * 0.4)..=rect.right(), t);
-    let band = Rect::from_min_max(
-        pos2(x.max(rect.left()), rect.top()),
-        pos2((x + rect.width() * 0.4).min(rect.right()), rect.bottom()),
-    );
-    if band.width() > 0.0 {
-        gradient(
-            &ui.painter().with_clip_rect(rect),
-            band,
-            Color32::TRANSPARENT,
-            with_alpha(pal.bg3, 150),
-            with_alpha(pal.bg3, 150),
-            Color32::TRANSPARENT,
-        );
-    }
-    if !theme::reduced() {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
     }
 }
 

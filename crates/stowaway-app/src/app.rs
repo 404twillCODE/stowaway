@@ -491,9 +491,16 @@ impl App {
 
     pub fn cover(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
         let anim = !theme::reduced();
-        g.cover()
-            .cloned()
-            .and_then(|p| self.art.get(ctx, &p, Kind::Cover, anim))
+        // A missing/broken custom cover must not mask a working provider image.
+        [
+            &g.user_cover,
+            &g.cover_path,
+            &g.user_background,
+            &g.background_path,
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|p| self.art.get(ctx, p, Kind::Cover, anim))
     }
     pub fn background(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
         let anim = !theme::reduced();
@@ -1820,8 +1827,11 @@ impl App {
             return;
         };
         match self.backend.launch(&g, inst) {
-            Ok(()) => {
-                self.toast(format!("Launching {}…", g.display_title()), ToastKind::Info);
+            Ok(note) => {
+                self.toast(
+                    note.unwrap_or_else(|| format!("Launching {}…", g.display_title())),
+                    ToastKind::Info,
+                );
                 self.reload();
             }
             Err(e) => {

@@ -1,4 +1,5 @@
 /target
+/.tools
 /dist
 *.db
 *.db-wal

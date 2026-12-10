@@ -11,7 +11,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 * **Detection** from launcher manifests, the registry, Start Menu and Desktop shortcuts, executable metadata and a confidence-scored classifier. Low-confidence finds go to a **review queue** instead of cluttering your library.
 * **Quick scan** (seconds) and **Deep scan** of any drives or folders: live progress, folders checked, ETA, pause / resume / cancel, junction-loop safe, cached between runs.
 * **Library** with grid, list and compact views; search; favourites; recently played; collections; tags; platform, genre and availability filters; six sort keys; multiple installs of one game with a chooser; hide, rename, remove (files are never touched).
-* **Artwork and details** from Steam's local cache and public store data, optionally SteamGridDB with your own key. Cached on disk, throttled, works offline, and never invented: no match means a neutral placeholder. Set your own covers, backgrounds and logos.
+* **Artwork and details** from Steam's local cache and public store data, optionally SteamGridDB with your own key. Cached on disk, throttled, works offline. Every tile has a readable title-based landscape cover when official artwork is unavailable or loading. Set your own covers, backgrounds and logos.
 * **Launching** the right way for each platform, with launch arguments and working directory, and state tracking (Launching, Running, Closing, Not running, Unavailable) based on the real game process. Clear error messages; no DRM tricks.
 * **Statistics** with recorded playtime kept separate from playtime imported from launchers.
 * **Big Picture** mode with controller support, tray icon with quick launch, optional Discord Rich Presence, start with Windows, desktop shortcuts, automatic database backups, import / export.
@@ -26,7 +26,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 | **Platforms** | **Big Picture** |
 | ![Platforms](docs/screenshots/platforms.png) | ![Big Picture](docs/screenshots/bigpicture.png) |
 
-(Screenshots were captured by the app itself from a generated demo library with made-up titles; covers shown are the neutral placeholders Stowaway uses when no artwork is available. With real games, covers, backgrounds and logos come from Steam and your own images.)
+(Screenshots were captured by the app itself from a generated demo library with made-up titles and show the original placeholder style. Current builds use title-based landscape covers when artwork is unavailable. With real games, covers, backgrounds and logos come from Steam and your own images.)
 
 ## Install
 

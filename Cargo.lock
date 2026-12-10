@@ -2947,6 +2947,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "stowaway-core",
+ "tempfile",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

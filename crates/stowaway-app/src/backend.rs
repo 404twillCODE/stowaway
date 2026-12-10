@@ -443,7 +443,7 @@ impl Backend {
         self.tracker.send(TrackCmd::SetEntries(v));
     }
 
-    pub fn launch(&self, game: &Game, install: &Install) -> Result<(), String> {
+    pub fn launch(&self, game: &Game, install: &Install) -> Result<Option<String>, String> {
         let out = stowaway_core::launch::launch(install)?;
         self.tracker.send(TrackCmd::Launched {
             game_id: game.id,
@@ -452,10 +452,10 @@ impl Backend {
         if let Ok(db) = Db::open(&self.paths.db) {
             let _ = db.touch_last_played(game.id, now_ts());
         }
-        if let Some(n) = out.note {
+        if let Some(n) = &out.note {
             tracing::info!("{n}");
         }
-        Ok(())
+        Ok(out.note)
     }
 
     pub fn request_metadata(&self, games: &[Game], only_missing: bool) {
