@@ -493,10 +493,12 @@ impl Backend {
                 chrono::Local::now().format("%Y%m%d-%H%M%S")
             );
             if db.backup_to(&paths.backups.join(&name)).is_ok() {
-                let mut s = settings.write();
-                s.last_backup = now_ts();
-                s.save(&db);
-                drop(s);
+                let snapshot = {
+                    let mut s = settings.write();
+                    s.last_backup = now_ts();
+                    s.clone()
+                };
+                snapshot.save(&db);
                 prune_backups(&paths.backups, keep);
             }
         });
@@ -547,7 +549,10 @@ pub fn prune_backups(dir: &std::path::Path, keep: usize) {
     let mut files: Vec<_> = rd
         .flatten()
         .filter(|e| {
-            e.file_name().to_string_lossy().starts_with("library-")
+            // Only timestamped backups count; "library-before-restore-*" safety copies are kept.
+            let n = e.file_name().to_string_lossy().to_string();
+            n.len() == 26
+                && n.starts_with("library-2")
                 && e.path().extension().is_some_and(|x| x == "db")
         })
         .collect();

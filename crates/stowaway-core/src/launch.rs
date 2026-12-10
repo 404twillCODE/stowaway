@@ -202,7 +202,13 @@ pub fn create_desktop_shortcut(
             }
         })
         .collect();
-    let link = desktop.join(format!("{}.lnk", safe.trim()));
+    let mut link = desktop.join(format!("{}.lnk", safe.trim()));
+    let mut n = 2;
+    while link.exists() {
+        // never overwrite a shortcut that is already there (for example the installer's own)
+        link = desktop.join(format!("{} ({n}).lnk", safe.trim()));
+        n += 1;
+    }
     let script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:SW_LINK);\
         $s.TargetPath=$env:SW_EXE;$s.Arguments=$env:SW_ARGS;$s.WorkingDirectory=Split-Path $env:SW_EXE;\
         $s.IconLocation=$env:SW_EXE+',0';$s.Description=$env:SW_DESC;$s.Save()";

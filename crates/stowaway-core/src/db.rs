@@ -126,11 +126,29 @@ impl Db {
         match Self::try_open(path) {
             Ok(db) => Ok(db),
             Err(e) => {
-                tracing::error!("database open failed ({e}); quarantining and recreating");
-                let aside = path.with_extension(format!("corrupt-{}", now_ts()));
-                let _ = std::fs::rename(path, &aside);
-                let _ = std::fs::remove_file(path.with_extension("db-wal"));
-                let _ = std::fs::remove_file(path.with_extension("db-shm"));
+                // Only a genuinely damaged file is set aside. Locks, I/O errors and a database
+                // written by a newer version are reported instead, so no data is ever discarded.
+                let corrupt = match &e {
+                    Error::Db(rusqlite::Error::SqliteFailure(f, _)) => matches!(
+                        f.code,
+                        rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+                    ),
+                    Error::Other(m) => m.starts_with("integrity check failed"),
+                    _ => false,
+                };
+                if !corrupt {
+                    return Err(e);
+                }
+                tracing::error!("database is corrupt ({e}); quarantining and recreating");
+                let ts = now_ts();
+                let aside = path.with_extension(format!("corrupt-{ts}"));
+                std::fs::rename(path, &aside)?;
+                for ext in ["db-wal", "db-shm"] {
+                    let _ = std::fs::rename(
+                        path.with_extension(ext),
+                        path.with_extension(format!("corrupt-{ts}-{ext}")),
+                    );
+                }
                 Self::try_open(path)
             }
         }
@@ -227,7 +245,8 @@ impl Db {
             }
         }
         if existing.is_none() {
-            if let Some(e) = &exe_s {
+            // Entries with their own id (emulator ROMs share one emulator exe) never match by exe.
+            if let (Some(e), None) = (&exe_s, &d.external_id) {
                 existing = q(&format!("{base} WHERE lower(exe)=lower(?1)"), &[e])?;
             }
         }
@@ -1062,6 +1081,22 @@ mod tests {
         d.external_id = ext.map(String::from);
         d.install_dir = dir.map(PathBuf::from);
         d
+    }
+
+    #[test]
+    fn roms_sharing_an_emulator_exe_stay_separate() {
+        let mut db = Db::open_memory().unwrap();
+        let mut ids = Vec::new();
+        for (i, t) in ["Game One", "Game Two", "Game Three"].iter().enumerate() {
+            let mut d = disc(Platform::Emulator, t, Some(&format!("rom-{i}")), None);
+            d.exe = Some(PathBuf::from("C:\\Emu\\emu.exe"));
+            let (g, _, new) = db.upsert_discovered(&d).unwrap();
+            assert!(new, "{t} must be a new entry");
+            ids.push(g);
+        }
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 3);
     }
 
     #[test]

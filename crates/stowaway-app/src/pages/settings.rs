@@ -560,6 +560,8 @@ pub fn import_library(app: &mut App) {
         {
             let cur = app.settings.read().clone();
             imported.steamgriddb_key = cur.steamgriddb_key;
+            // Emulator entries name programs to run; they are never taken from a file.
+            imported.emulators = cur.emulators;
             imported.discord_client_id = cur.discord_client_id;
             imported.first_run_done = true;
             *app.settings.write() = imported;

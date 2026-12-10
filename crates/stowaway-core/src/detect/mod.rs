@@ -272,6 +272,10 @@ pub fn is_safe_uri(u: &str) -> bool {
     if l.starts_with("shell:appsfolder\\") {
         return u.len() > 17;
     }
+    // A space or quote could split the URI into extra arguments for the protocol handler.
+    if u.contains(' ') || u.contains('"') {
+        return false;
+    }
     const OK: &[&str] = &[
         "steam://",
         "com.epicgames.launcher://",

@@ -83,7 +83,7 @@ pub fn detect() -> Vec<Discovered> {
                 let un_s: String = k.get_value("UninstallString").unwrap_or_default();
                 let cand = [icon, un_s].into_iter().find_map(|s| {
                     let s = s.trim().trim_start_matches('"');
-                    let end = s.to_lowercase().find(".exe")? + 4;
+                    let end = s.to_ascii_lowercase().find(".exe")? + 4;
                     let p = PathBuf::from(&s[..end]);
                     p.parent().map(|p| p.to_path_buf())
                 });
