@@ -21,8 +21,13 @@ struct Item {
 }
 
 pub fn manifests_dir() -> PathBuf {
-    let base = std::env::var_os("PROGRAMDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\ProgramData"));
-    base.join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests")
+    let base = std::env::var_os("PROGRAMDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"));
+    base.join("Epic")
+        .join("EpicGamesLauncher")
+        .join("Data")
+        .join("Manifests")
 }
 
 pub fn detect() -> Vec<Discovered> {
@@ -31,12 +36,16 @@ pub fn detect() -> Vec<Discovered> {
 
 pub fn detect_in(dir: &Path) -> Vec<Discovered> {
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
     for e in rd.flatten() {
         if e.path().extension().and_then(|x| x.to_str()) != Some("item") {
             continue;
         }
-        let Ok(bytes) = std::fs::read(e.path()) else { continue };
+        let Ok(bytes) = std::fs::read(e.path()) else {
+            continue;
+        };
         let item: Item = match serde_json::from_slice(&bytes) {
             Ok(i) => i,
             Err(err) => {
@@ -50,14 +59,24 @@ pub fn detect_in(dir: &Path) -> Vec<Discovered> {
         if !item.main_game_app_name.is_empty() && item.main_game_app_name != item.app_name {
             continue; // DLC / add-on
         }
-        if !item.app_categories.is_empty() && !item.app_categories.iter().any(|c| c.eq_ignore_ascii_case("games")) {
+        if !item.app_categories.is_empty()
+            && !item
+                .app_categories
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("games"))
+        {
             continue; // engine plugins, assets, apps
         }
         let uri = format!(
             "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
             item.catalog_namespace, item.catalog_item_id, item.app_name
         );
-        let mut d = Discovered::new(Platform::Epic, item.display_name, Launch::Uri(uri), "epic-manifest");
+        let mut d = Discovered::new(
+            Platform::Epic,
+            item.display_name,
+            Launch::Uri(uri),
+            "epic-manifest",
+        );
         d.external_id = Some(item.app_name);
         let dir = PathBuf::from(&item.install_location);
         if !item.launch_executable.is_empty() {

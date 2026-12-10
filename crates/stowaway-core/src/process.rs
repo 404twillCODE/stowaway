@@ -28,7 +28,10 @@ pub struct WatchEntry {
 }
 
 pub fn path_key(p: &Path) -> String {
-    p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 #[derive(Debug)]
@@ -42,9 +45,19 @@ pub enum Command {
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    State { game_id: i64, state: RunState },
-    LaunchTimedOut { game_id: i64 },
-    SessionEnded { game_id: i64, install_id: i64, started: i64, ended: i64 },
+    State {
+        game_id: i64,
+        state: RunState,
+    },
+    LaunchTimedOut {
+        game_id: i64,
+    },
+    SessionEnded {
+        game_id: i64,
+        install_id: i64,
+        started: i64,
+        ended: i64,
+    },
 }
 
 pub struct Tracker {
@@ -76,7 +89,11 @@ impl Tracker {
             .name("process-tracker".into())
             .spawn(move || run(rx, etx, flag, wake))
             .expect("spawn tracker");
-        Tracker { tx, events: erx, any_running }
+        Tracker {
+            tx,
+            events: erx,
+            any_running,
+        }
     }
     pub fn send(&self, c: Command) {
         let _ = self.tx.send(c);
@@ -110,7 +127,9 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
         let busy = !active.is_empty();
         let wait = next_poll.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
-            Ok(Command::Shutdown) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+            Ok(Command::Shutdown) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                return
+            }
             Ok(Command::SetEntries(e)) => {
                 entries = e;
                 by_dir.clear();
@@ -125,12 +144,26 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
                 }
                 continue;
             }
-            Ok(Command::Launched { game_id, install_id }) => {
+            Ok(Command::Launched {
+                game_id,
+                install_id,
+            }) => {
                 active.insert(
                     game_id,
-                    Active { install_id, state: RunState::Launching, launched_at: Instant::now(), first_seen_ts: None, last_seen_ts: 0, pids: vec![], missing_polls: 0 },
+                    Active {
+                        install_id,
+                        state: RunState::Launching,
+                        launched_at: Instant::now(),
+                        first_seen_ts: None,
+                        last_seen_ts: 0,
+                        pids: vec![],
+                        missing_polls: 0,
+                    },
                 );
-                emit(Event::State { game_id, state: RunState::Launching });
+                emit(Event::State {
+                    game_id,
+                    state: RunState::Launching,
+                });
                 next_poll = Instant::now() + Duration::from_millis(600);
                 continue;
             }
@@ -138,11 +171,16 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
                 if let Some(a) = active.get_mut(&g) {
                     for pid in &a.pids {
                         // plain taskkill (no /F) asks the window to close gracefully
-                        let _ = std::process::Command::new("taskkill").args(["/PID", &pid.as_u32().to_string()]).output();
+                        let _ = std::process::Command::new("taskkill")
+                            .args(["/PID", &pid.as_u32().to_string()])
+                            .output();
                     }
                     if a.state == RunState::Running {
                         a.state = RunState::Closing;
-                        emit(Event::State { game_id: g, state: RunState::Closing });
+                        emit(Event::State {
+                            game_id: g,
+                            state: RunState::Closing,
+                        });
                     }
                 }
                 continue;
@@ -161,7 +199,11 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
         }
 
         // ---- poll
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
         let now_ts = chrono::Utc::now().timestamp();
         let mut seen: HashMap<i64, (i64, Vec<sysinfo::Pid>)> = HashMap::new(); // game -> (install, pids)
         if !entries.is_empty() {
@@ -189,9 +231,15 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
                     let pick = idxs
                         .iter()
                         .map(|i| &entries[*i])
-                        .find(|e| active.get(&e.game_id).is_some_and(|a| a.install_id == e.install_id))
+                        .find(|e| {
+                            active
+                                .get(&e.game_id)
+                                .is_some_and(|a| a.install_id == e.install_id)
+                        })
                         .unwrap_or(&entries[idxs[0]]);
-                    let e = seen.entry(pick.game_id).or_insert((pick.install_id, Vec::new()));
+                    let e = seen
+                        .entry(pick.game_id)
+                        .or_insert((pick.install_id, Vec::new()));
                     e.1.push(*pid);
                 }
             }
@@ -200,7 +248,10 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
         let mut steam_seen: HashSet<i64> = HashSet::new();
         for (g, a) in active.iter() {
             if matches!(a.state, RunState::Launching | RunState::Running) && !seen.contains_key(g) {
-                if let Some(en) = entries.iter().find(|e| e.game_id == *g && e.install_id == a.install_id) {
+                if let Some(en) = entries
+                    .iter()
+                    .find(|e| e.game_id == *g && e.install_id == a.install_id)
+                {
                     if en.steam_appid.is_some_and(steam_running) {
                         steam_seen.insert(*g);
                     }
@@ -210,8 +261,14 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
 
         // processes found for games we weren't tracking => started outside Stowaway
         for (g, (install, pids)) in &seen {
-            let a = active.entry(*g).or_insert_with(|| {
-                Active { install_id: *install, state: RunState::NotRunning, launched_at: Instant::now(), first_seen_ts: None, last_seen_ts: 0, pids: vec![], missing_polls: 0 }
+            let a = active.entry(*g).or_insert_with(|| Active {
+                install_id: *install,
+                state: RunState::NotRunning,
+                launched_at: Instant::now(),
+                first_seen_ts: None,
+                last_seen_ts: 0,
+                pids: vec![],
+                missing_polls: 0,
             });
             a.pids = pids.clone();
             a.missing_polls = 0;
@@ -221,7 +278,10 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
             }
             if a.state != RunState::Running && a.state != RunState::Closing {
                 a.state = RunState::Running;
-                emit(Event::State { game_id: *g, state: RunState::Running });
+                emit(Event::State {
+                    game_id: *g,
+                    state: RunState::Running,
+                });
             }
         }
         let mut done: Vec<i64> = Vec::new();
@@ -237,7 +297,10 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
                 }
                 if a.state == RunState::Launching {
                     a.state = RunState::Running;
-                    emit(Event::State { game_id: *g, state: RunState::Running });
+                    emit(Event::State {
+                        game_id: *g,
+                        state: RunState::Running,
+                    });
                 }
                 continue;
             }
@@ -251,13 +314,21 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
                 RunState::Running => {
                     a.state = RunState::Closing;
                     a.missing_polls = 1;
-                    emit(Event::State { game_id: *g, state: RunState::Closing });
+                    emit(Event::State {
+                        game_id: *g,
+                        state: RunState::Closing,
+                    });
                 }
                 RunState::Closing | RunState::NotRunning => {
                     a.missing_polls += 1;
                     if a.missing_polls >= 2 {
                         if let Some(start) = a.first_seen_ts {
-                            emit(Event::SessionEnded { game_id: *g, install_id: a.install_id, started: start, ended: a.last_seen_ts.max(start) });
+                            emit(Event::SessionEnded {
+                                game_id: *g,
+                                install_id: a.install_id,
+                                started: start,
+                                ended: a.last_seen_ts.max(start),
+                            });
                         }
                         done.push(*g);
                     }
@@ -266,11 +337,26 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
         }
         for g in done {
             active.remove(&g);
-            emit(Event::State { game_id: g, state: RunState::NotRunning });
+            emit(Event::State {
+                game_id: g,
+                state: RunState::NotRunning,
+            });
         }
-        any_running.store(active.values().any(|a| matches!(a.state, RunState::Running | RunState::Launching | RunState::Closing)), Ordering::Relaxed);
+        any_running.store(
+            active.values().any(|a| {
+                matches!(
+                    a.state,
+                    RunState::Running | RunState::Launching | RunState::Closing
+                )
+            }),
+            Ordering::Relaxed,
+        );
         // Poll quickly while something is active, lazily when idle.
-        let interval = if busy || !active.is_empty() { Duration::from_millis(1500) } else { Duration::from_secs(6) };
+        let interval = if busy || !active.is_empty() {
+            Duration::from_millis(1500)
+        } else {
+            Duration::from_secs(6)
+        };
         next_poll = Instant::now() + interval;
     }
 }
@@ -293,8 +379,15 @@ mod tests {
             exe_key: None,
             steam_appid: None,
         }]));
-        let mut child = std::process::Command::new(&exe).args(["-n", "6", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-        tracker.send(Command::Launched { game_id: 42, install_id: 7 });
+        let mut child = std::process::Command::new(&exe)
+            .args(["-n", "6", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        tracker.send(Command::Launched {
+            game_id: 42,
+            install_id: 7,
+        });
         let mut saw_launching = false;
         let mut saw_running = false;
         let mut session = None;
@@ -302,9 +395,20 @@ mod tests {
         while Instant::now() < deadline {
             if let Ok(e) = tracker.events.recv_timeout(Duration::from_millis(500)) {
                 match e {
-                    Event::State { state: RunState::Launching, .. } => saw_launching = true,
-                    Event::State { state: RunState::Running, .. } => saw_running = true,
-                    Event::SessionEnded { game_id, started, ended, .. } => {
+                    Event::State {
+                        state: RunState::Launching,
+                        ..
+                    } => saw_launching = true,
+                    Event::State {
+                        state: RunState::Running,
+                        ..
+                    } => saw_running = true,
+                    Event::SessionEnded {
+                        game_id,
+                        started,
+                        ended,
+                        ..
+                    } => {
                         assert_eq!(game_id, 42);
                         session = Some((started, ended));
                         break;
@@ -316,7 +420,10 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         tracker.send(Command::Shutdown);
-        assert!(saw_launching && saw_running, "launching={saw_launching} running={saw_running}");
+        assert!(
+            saw_launching && saw_running,
+            "launching={saw_launching} running={saw_running}"
+        );
         let (s, e) = session.expect("session recorded");
         assert!(e >= s);
     }

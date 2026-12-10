@@ -1,0 +1,131 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod art;
+mod backend;
+mod discord;
+mod icons;
+mod pages;
+mod theme;
+mod tray;
+mod widgets;
+mod win;
+
+use std::sync::Arc;
+use stowaway_core::db::Db;
+use stowaway_core::paths::AppPaths;
+
+fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+    let _ = paths.ensure();
+    let file_appender = tracing_appender::rolling::daily(&paths.logs, "stowaway.log");
+    let (nb, guard) = tracing_appender::non_blocking(file_appender);
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,stowaway=debug"));
+    let _ = tracing_subscriber::registry()
+        .with(filter)
+        .with(fmt::layer().with_writer(nb).with_ansi(false))
+        .try_init();
+    // prune logs older than 14 days
+    if let Ok(rd) = std::fs::read_dir(&paths.logs) {
+        for e in rd.flatten() {
+            if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
+                if m.elapsed()
+                    .map(|d| d.as_secs() > 14 * 86400)
+                    .unwrap_or(false)
+                {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+    Some(guard)
+}
+
+fn main() -> eframe::Result {
+    let paths = AppPaths::resolve();
+    let _guard = init_logging(&paths);
+    std::panic::set_hook(Box::new(|info| {
+        tracing::error!("panic: {info}");
+    }));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    let db = match Db::open(&paths.db) {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::error!("cannot open database: {e}");
+            rfd::MessageDialog::new()
+                .set_title("Stowaway")
+                .set_description(format!("The library database could not be opened:\n{e}"))
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+            return Ok(());
+        }
+    };
+
+    // `--launch <id>`: used by desktop shortcuts. Launch and exit without opening a window.
+    if let Some(pos) = args.iter().position(|a| a == "--launch") {
+        if let Some(id) = args.get(pos + 1).and_then(|s| s.parse::<i64>().ok()) {
+            let games = db.load_games().unwrap_or_default();
+            let result = games
+                .iter()
+                .find(|g| g.id == id)
+                .ok_or_else(|| "That game is no longer in the library.".to_string())
+                .and_then(|g| {
+                    let i = g
+                        .default_install()
+                        .ok_or("No launchable install for this game.")?;
+                    stowaway_core::launch::launch(i).map(|_| ())
+                });
+            if let Err(e) = result {
+                rfd::MessageDialog::new()
+                    .set_title("Stowaway")
+                    .set_description(e)
+                    .set_level(rfd::MessageLevel::Error)
+                    .show();
+            } else if let Some(g) = games.iter().find(|g| g.id == id) {
+                let _ = db.touch_last_played(g.id, stowaway_core::model::now_ts());
+            }
+            return Ok(());
+        }
+    }
+
+    let minimized = args.iter().any(|a| a == "--minimized");
+    let settings = stowaway_core::config::Settings::load(&db);
+    let start_hidden = minimized && settings.close_to_tray;
+
+    let icon = {
+        let (rgba, w, h) = tray::icon_rgba();
+        Arc::new(eframe::egui::IconData {
+            rgba,
+            width: w,
+            height: h,
+        })
+    };
+    let mut vp = eframe::egui::ViewportBuilder::default()
+        .with_title(win::TITLE)
+        .with_inner_size([1360.0, 860.0])
+        .with_min_inner_size([940.0, 600.0])
+        .with_decorations(false)
+        .with_icon(icon)
+        .with_visible(!start_hidden);
+    if let Ok(env) = std::env::var("STOWAWAY_WINDOW") {
+        // dev/testing aid: "WxH"
+        if let Some((w, h)) = env.split_once('x') {
+            if let (Ok(w), Ok(h)) = (w.parse::<f32>(), h.parse::<f32>()) {
+                vp = vp.with_inner_size([w, h]);
+            }
+        }
+    }
+    let options = eframe::NativeOptions {
+        viewport: vp,
+        renderer: eframe::Renderer::Glow,
+        vsync: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        win::TITLE,
+        options,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, paths, db, start_hidden)))),
+    )
+}

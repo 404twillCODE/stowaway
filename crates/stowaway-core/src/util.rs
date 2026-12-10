@@ -66,10 +66,12 @@ pub fn dir_size(dir: &Path, budget: Duration) -> Option<u64> {
     let mut stack = vec![dir.to_path_buf()];
     let mut n = 0usize;
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.flatten() {
             n += 1;
-            if n % 512 == 0 && start.elapsed() > budget {
+            if n.is_multiple_of(512) && start.elapsed() > budget {
                 return None;
             }
             let Ok(md) = e.metadata() else { continue };
@@ -199,8 +201,12 @@ pub fn parse_lnk(path: &Path) -> Option<(PathBuf, String)> {
     }
     let flags = u32::from_le_bytes(b[0x14..0x18].try_into().ok()?);
     let mut off = 0x4Cusize;
-    let u16at = |o: usize| -> Option<usize> { Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?) as usize) };
-    let u32at = |o: usize| -> Option<usize> { Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize) };
+    let u16at = |o: usize| -> Option<usize> {
+        Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?) as usize)
+    };
+    let u32at = |o: usize| -> Option<usize> {
+        Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize)
+    };
     if flags & 0x1 != 0 {
         off += 2 + u16at(off)?; // LinkTargetIDList
     }
@@ -253,7 +259,10 @@ pub fn parse_lnk(path: &Path) -> Option<(PathBuf, String)> {
         let raw = b.get(off..off + bytes)?;
         if idx == 3 {
             args = if unicode {
-                let u: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let u: Vec<u16> = raw
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
                 String::from_utf16_lossy(&u)
             } else {
                 String::from_utf8_lossy(raw).into_owned()
@@ -292,7 +301,10 @@ pub fn exe_info(path: &Path) -> ExeInfo {
         let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
         let mut len = 0u32;
         let tq = wide("\\VarFileInfo\\Translation");
-        if VerQueryValueW(buf.as_ptr() as *const _, tq.as_ptr(), &mut p, &mut len) != 0 && len >= 4 && !p.is_null() {
+        if VerQueryValueW(buf.as_ptr() as *const _, tq.as_ptr(), &mut p, &mut len) != 0
+            && len >= 4
+            && !p.is_null()
+        {
             let t = std::slice::from_raw_parts(p as *const u16, 2);
             lang = ((t[0] as u32) << 16) | t[1] as u32;
         }
@@ -300,7 +312,10 @@ pub fn exe_info(path: &Path) -> ExeInfo {
             let key = wide(&format!("\\StringFileInfo\\{lang:08x}\\{name}"));
             let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
             let mut len = 0u32;
-            if VerQueryValueW(buf.as_ptr() as *const _, key.as_ptr(), &mut p, &mut len) == 0 || len == 0 || p.is_null() {
+            if VerQueryValueW(buf.as_ptr() as *const _, key.as_ptr(), &mut p, &mut len) == 0
+                || len == 0
+                || p.is_null()
+            {
                 return None;
             }
             let s = std::slice::from_raw_parts(p as *const u16, len as usize);

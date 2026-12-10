@@ -1,0 +1,2135 @@
+//! Application state, the frame loop, window chrome, and action handling.
+
+use crate::art::{Art, ArtCache, Kind};
+use crate::backend::*;
+use crate::icons::Icon;
+use crate::theme::{self, p};
+use crate::widgets as w;
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Key, Rect, Sense, Stroke, StrokeKind,
+};
+use parking_lot::RwLock;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use stowaway_core::config::{EmulatorConfig, Settings, Theme};
+use stowaway_core::db::{ArtSlot, Db};
+use stowaway_core::detect::LauncherStatus;
+use stowaway_core::model::*;
+use stowaway_core::paths::AppPaths;
+use stowaway_core::process::RunState;
+use stowaway_core::util::DriveInfo;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Home,
+    Library,
+    Details(i64),
+    Platforms,
+    Discovery,
+    Stats,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Avail {
+    All,
+    Installed,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SortKey {
+    Alpha,
+    Playtime,
+    Size,
+    LastPlayed,
+    Installed,
+    Added,
+}
+
+impl SortKey {
+    pub const ALL: [SortKey; 6] = [
+        SortKey::Alpha,
+        SortKey::Playtime,
+        SortKey::Size,
+        SortKey::LastPlayed,
+        SortKey::Installed,
+        SortKey::Added,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            SortKey::Alpha => "Alphabetical",
+            SortKey::Playtime => "Playtime",
+            SortKey::Size => "Install size",
+            SortKey::LastPlayed => "Last played",
+            SortKey::Installed => "Install date",
+            SortKey::Added => "Recently added",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Filters {
+    pub platform: Option<Platform>,
+    pub genre: Option<String>,
+    pub avail: Avail,
+    pub favorites: bool,
+    pub collection: Option<i64>,
+    pub tag: Option<String>,
+    pub show_hidden: bool,
+}
+
+impl Default for Filters {
+    fn default() -> Self {
+        Filters {
+            platform: None,
+            genre: None,
+            avail: Avail::All,
+            favorites: false,
+            collection: None,
+            tag: None,
+            show_hidden: false,
+        }
+    }
+}
+
+impl Filters {
+    pub fn active(&self) -> bool {
+        self.platform.is_some()
+            || self.genre.is_some()
+            || self.avail != Avail::All
+            || self.favorites
+            || self.collection.is_some()
+            || self.tag.is_some()
+            || self.show_hidden
+    }
+}
+
+pub enum Action {
+    Goto(Page),
+    Back,
+    Play(i64),
+    PlayInstall(i64, i64),
+    CloseGame(i64),
+    ForceKill(i64),
+    ToggleFav(i64),
+    SetHidden(i64, bool),
+    Remove(i64),
+    Rename(i64, Option<String>),
+    OpenFolder(PathBuf),
+    AddTag(i64, String),
+    RemoveTag(i64, String),
+    SetCollection(i64, i64, bool),
+    CreateCollection(String),
+    DeleteCollection(i64),
+    SetDefaultInstall(i64, i64),
+    SetLaunchOptions {
+        install: i64,
+        args: String,
+        wd: Option<PathBuf>,
+    },
+    PickArt(i64, ArtSlot),
+    ResetArt(i64, ArtSlot),
+    RefreshMeta(i64),
+    Shortcut(i64),
+    ConfirmInstall(i64),
+    RejectInstall(i64),
+    QuickScan,
+    DeepScan(Vec<PathBuf>),
+    AddExclusion(PathBuf),
+    RemoveExclusion(PathBuf),
+    AddScanRoot(PathBuf),
+    RemoveScanRoot(PathBuf),
+    OpenLauncher(Platform),
+    ShowInLibrary(Platform),
+    AddManualGame {
+        title: String,
+        exe: PathBuf,
+        args: String,
+    },
+    SaveSettings,
+    BackupNow,
+    RestoreBackup(PathBuf),
+    ExportLibrary,
+    ImportLibrary,
+    ClearArtCache,
+    ClearScanCache,
+    ApplyStartup,
+    CheckUpdates,
+    EnterBigPicture,
+    ExitBigPicture,
+    ClearHistory,
+}
+
+pub enum Dialog {
+    None,
+    AddGame {
+        title: String,
+        exe: String,
+        args: String,
+    },
+    ConfirmRemove(i64),
+    Rename(i64, String),
+    NewCollection(String),
+    AddEmulator(EmulatorConfig),
+    ConfirmRestore(PathBuf),
+}
+
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub born: f64,
+}
+
+#[derive(Default)]
+pub struct UiState {
+    pub tag_input: String,
+    pub args_edit: HashMap<i64, (String, String)>,
+    pub selected_drives: HashSet<char>,
+    pub stats_range: usize,
+    pub settings_tab: usize,
+    pub art_cache_bytes: Option<u64>,
+    pub last_art_size_check: f64,
+    pub home_pick: Option<i64>,
+    pub bp_index: usize,
+    pub bp_row: usize,
+    pub details_scroll_reset: bool,
+    pub backups: Vec<(String, PathBuf, u64)>,
+    pub update_msg: Option<String>,
+    pub key_visible: bool,
+}
+
+pub struct App {
+    pub paths: AppPaths,
+    pub db: Db,
+    pub settings: SharedSettings,
+    pub backend: Backend,
+    pub games: Arc<Vec<Game>>,
+    pub blobs: Vec<String>,
+    pub index: HashMap<i64, usize>,
+    pub view: Vec<usize>,
+    pub view_dirty: bool,
+    pub collections: Vec<(i64, String)>,
+    pub review: Vec<(i64, Install)>, // (game id, install awaiting confirmation)
+    pub page: Page,
+    pub history: Vec<Page>,
+    pub page_t0: f64,
+    pub q: String,
+    pub filters: Filters,
+    pub sort: SortKey,
+    pub sort_desc: bool,
+    pub art: ArtCache,
+    pub running: HashMap<i64, RunState>,
+    pub toasts: Vec<Toast>,
+    pub actions: Vec<Action>,
+    pub dialog: Dialog,
+    pub ui: UiState,
+    pub scan_step: String,
+    pub drives: Vec<DriveInfo>,
+    pub launchers: Vec<LauncherStatus>,
+    pub drives_checked: f64,
+    pub bigpicture: bool,
+    pub focus_search: bool,
+    pub tray: Option<crate::tray::TrayHandle>,
+    pub loaded_once: bool,
+    pub quitting: bool,
+    pub discord: Option<crate::discord::Discord>,
+    pub exe_path: PathBuf,
+    pub window_hidden: bool,
+}
+
+pub fn greeting() -> (&'static str, &'static str) {
+    use chrono::Timelike;
+    let h = chrono::Local::now().hour();
+    match h {
+        5..=11 => (
+            "Good morning",
+            "Ready for a quick round before the day starts?",
+        ),
+        12..=16 => ("Good afternoon", "Pick up where you left off."),
+        17..=21 => ("Good evening", "The evening is yours. What are we playing?"),
+        _ => ("Late night", "One more match? Your library is right here."),
+    }
+}
+
+impl App {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        paths: AppPaths,
+        db: Db,
+        start_hidden: bool,
+    ) -> App {
+        let settings_v = Settings::load(&db);
+        let settings: SharedSettings = Arc::new(RwLock::new(settings_v.clone()));
+        theme::install_fonts(&cc.egui_ctx);
+        theme::set_reduce_motion(settings_v.reduce_motion);
+        theme::apply(
+            &cc.egui_ctx,
+            theme::palette(settings_v.theme == Theme::Dark, settings_v.accent),
+            settings_v.reduce_motion,
+            settings_v.ui_scale,
+        );
+        let backend = Backend::new(cc.egui_ctx.clone(), paths.clone(), settings.clone());
+        let _ = db.close_stale_scans();
+        let tray = crate::tray::create(cc.egui_ctx.clone(), backend.tx.clone());
+        let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("stowaway.exe"));
+        let mut app = App {
+            paths,
+            db,
+            settings,
+            art: ArtCache::new(&cc.egui_ctx),
+            backend,
+            games: Arc::new(Vec::new()),
+            blobs: Vec::new(),
+            index: HashMap::new(),
+            view: Vec::new(),
+            view_dirty: true,
+            collections: Vec::new(),
+            review: Vec::new(),
+            page: Page::Home,
+            history: Vec::new(),
+            page_t0: 0.0,
+            q: String::new(),
+            filters: Filters::default(),
+            sort: SortKey::Alpha,
+            sort_desc: false,
+            running: HashMap::new(),
+            toasts: Vec::new(),
+            actions: Vec::new(),
+            dialog: Dialog::None,
+            ui: UiState {
+                stats_range: 1,
+                ..Default::default()
+            },
+            scan_step: String::new(),
+            drives: stowaway_core::util::list_drives(),
+            launchers: stowaway_core::detect::launcher_status(),
+            drives_checked: 0.0,
+            bigpicture: false,
+            focus_search: false,
+            tray,
+            loaded_once: false,
+            quitting: false,
+            discord: None,
+            exe_path,
+            window_hidden: start_hidden,
+        };
+        app.reload();
+        let first_run = !settings_v.first_run_done;
+        let (auto_scan, watch) = (
+            settings_v.auto_scan_on_start || first_run,
+            settings_v.watch_filesystem,
+        );
+        if auto_scan {
+            app.backend.quick_scan(true);
+        }
+        if watch {
+            app.backend.start_watching();
+        }
+        app.backend.auto_backup();
+        start_gamepad(cc.egui_ctx.clone(), app.backend.tx.clone());
+        if first_run {
+            let mut s = app.settings.write();
+            s.first_run_done = true;
+            s.save(&app.db);
+        }
+        app.refresh_discord_setting();
+        app
+    }
+
+    pub fn refresh_discord_setting(&mut self) {
+        let s = self.settings.read();
+        if s.discord_enabled && !s.discord_client_id.trim().is_empty() {
+            if self.discord.is_none() {
+                self.discord = Some(crate::discord::Discord::start(
+                    s.discord_client_id.trim().to_string(),
+                ));
+            }
+        } else {
+            self.discord = None;
+        }
+    }
+
+    // ------------------------------------------------------------ data
+
+    pub fn reload(&mut self) {
+        match self.db.load_games() {
+            Ok(g) => {
+                self.blobs = g.iter().map(build_blob).collect();
+                self.index = g.iter().enumerate().map(|(i, g)| (g.id, i)).collect();
+                self.review = g
+                    .iter()
+                    .flat_map(|g| {
+                        g.installs
+                            .iter()
+                            .filter(|i| i.status == InstallStatus::Review)
+                            .map(move |i| (g.id, i.clone()))
+                    })
+                    .collect();
+                self.games = Arc::new(g);
+                self.view_dirty = true;
+                self.backend.sync_watch_entries(&self.games);
+                if let Some(t) = &self.tray {
+                    let mut recent: Vec<&Game> = self
+                        .games
+                        .iter()
+                        .filter(|g| g.last_played.is_some() && g.is_available())
+                        .collect();
+                    recent.sort_by_key(|g| std::cmp::Reverse(g.last_played));
+                    t.set_recent(
+                        recent
+                            .iter()
+                            .take(8)
+                            .map(|g| (g.id, g.display_title().to_string()))
+                            .collect(),
+                    );
+                }
+            }
+            Err(e) => self.toast(format!("Could not read the library: {e}"), ToastKind::Error),
+        }
+        self.collections = self.db.collections().unwrap_or_default();
+        self.loaded_once = true;
+    }
+
+    pub fn game(&self, id: i64) -> Option<&Game> {
+        self.index.get(&id).and_then(|i| self.games.get(*i))
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toasts.push(Toast {
+            text: text.into(),
+            kind,
+            born: 0.0,
+        });
+        if self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub fn rebuild_view(&mut self) {
+        let tokens: Vec<String> = self
+            .q
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        let f = self.filters.clone();
+        let mut v: Vec<usize> = Vec::with_capacity(self.games.len());
+        for (i, g) in self.games.iter().enumerate() {
+            let has_confirmed = g
+                .installs
+                .iter()
+                .any(|i| i.status == InstallStatus::Confirmed);
+            if !has_confirmed {
+                continue;
+            }
+            if g.hidden && !f.show_hidden {
+                continue;
+            }
+            if let Some(pl) = f.platform {
+                if !g
+                    .installs
+                    .iter()
+                    .any(|i| i.platform == pl && i.status == InstallStatus::Confirmed)
+                {
+                    continue;
+                }
+            }
+            if let Some(ge) = &f.genre {
+                if !g.genres.iter().any(|x| x == ge) {
+                    continue;
+                }
+            }
+            match f.avail {
+                Avail::Installed if !g.is_available() => continue,
+                Avail::Unavailable if g.is_available() => continue,
+                _ => {}
+            }
+            if f.favorites && !g.favorite {
+                continue;
+            }
+            if let Some(c) = f.collection {
+                if !g.collections.contains(&c) {
+                    continue;
+                }
+            }
+            if let Some(t) = &f.tag {
+                if !g.tags.contains(t) {
+                    continue;
+                }
+            }
+            if !tokens.iter().all(|t| self.blobs[i].contains(t.as_str())) {
+                continue;
+            }
+            v.push(i);
+        }
+        let games = &self.games;
+        let key_alpha = |g: &Game| {
+            let t = g.display_title().to_lowercase();
+            t.strip_prefix("the ").map(String::from).unwrap_or(t)
+        };
+        match self.sort {
+            SortKey::Alpha => v.sort_by_cached_key(|&i| key_alpha(&games[i])),
+            SortKey::Playtime => v.sort_by_key(|&i| games[i].total_playtime()),
+            SortKey::Size => v.sort_by_key(|&i| games[i].size_bytes()),
+            SortKey::LastPlayed => v.sort_by_key(|&i| games[i].last_played.unwrap_or(0)),
+            SortKey::Installed => {
+                v.sort_by_key(|&i| games[i].installed_at().unwrap_or(games[i].added_at))
+            }
+            SortKey::Added => v.sort_by_key(|&i| games[i].added_at),
+        }
+        let natural_desc = !matches!(self.sort, SortKey::Alpha);
+        if natural_desc != self.sort_desc {
+            v.reverse();
+        }
+        self.view = v;
+        self.view_dirty = false;
+    }
+
+    pub fn cover(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
+        let anim = !theme::reduced();
+        g.cover()
+            .cloned()
+            .and_then(|p| self.art.get(ctx, &p, Kind::Cover, anim))
+    }
+    pub fn background(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
+        let anim = !theme::reduced();
+        g.background()
+            .cloned()
+            .and_then(|p| self.art.get(ctx, &p, Kind::Background, anim))
+    }
+    pub fn logo(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
+        let anim = !theme::reduced();
+        g.logo()
+            .cloned()
+            .and_then(|p| self.art.get(ctx, &p, Kind::Logo, anim))
+    }
+
+    pub fn run_state(&self, id: i64) -> RunState {
+        self.running
+            .get(&id)
+            .copied()
+            .unwrap_or(RunState::NotRunning)
+    }
+
+    pub fn goto(&mut self, page: Page, ctx: &egui::Context) {
+        if self.page == page {
+            return;
+        }
+        if !matches!(page, Page::Details(_)) || !matches!(self.page, Page::Details(_)) {
+            self.history.push(self.page);
+            if self.history.len() > 30 {
+                self.history.remove(0);
+            }
+        }
+        self.page = page;
+        self.page_t0 = ctx.input(|i| i.time);
+        self.ui.details_scroll_reset = true;
+    }
+
+    // ------------------------------------------------------------ frame
+
+    fn pump_backend(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.backend.rx.try_recv() {
+            match m {
+                Msg::Reload => self.reload(),
+                Msg::ScanStep(s) => self.scan_step = s,
+                Msg::QuickDone { found, new_games } => {
+                    let text = if new_games > 0 {
+                        format!(
+                            "Quick scan finished: {new_games} new game{} added ({found} checked).",
+                            if new_games == 1 { "" } else { "s" }
+                        )
+                    } else {
+                        format!("Quick scan finished: nothing new ({found} games checked).")
+                    };
+                    self.toast(text, ToastKind::Success);
+                }
+                Msg::DeepDone {
+                    dirs,
+                    found,
+                    cancelled,
+                    new_games,
+                } => {
+                    let text = if cancelled {
+                        format!(
+                            "Deep scan cancelled after {dirs} folders; {new_games} new games kept."
+                        )
+                    } else {
+                        format!("Deep scan finished: {dirs} folders, {found} candidates, {new_games} new.")
+                    };
+                    self.toast(text, ToastKind::Success);
+                    self.drives = stowaway_core::util::list_drives();
+                }
+                Msg::Run { game_id, state } => {
+                    if state == RunState::NotRunning {
+                        self.running.remove(&game_id);
+                    } else {
+                        self.running.insert(game_id, state);
+                    }
+                    self.update_presence();
+                    if state == RunState::Running {
+                        let s = self.settings.read().minimize_on_launch;
+                        if s {
+                            if self.tray.is_some() {
+                                crate::win::hide_window();
+                                self.window_hidden = true;
+                            } else {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                            }
+                        }
+                    }
+                }
+                Msg::LaunchTimedOut(id) => {
+                    let name = self
+                        .game(id)
+                        .map(|g| g.display_title().to_string())
+                        .unwrap_or_default();
+                    self.running.remove(&id);
+                    self.toast(
+                        format!("{name} did not start within three minutes. Check its launcher."),
+                        ToastKind::Error,
+                    );
+                }
+                Msg::SessionRecorded { game_id, secs } => {
+                    if let Some(g) = self.game(game_id) {
+                        let t = format!(
+                            "Played {} for {}.",
+                            g.display_title(),
+                            stowaway_core::util::human_duration(secs)
+                        );
+                        self.toast(t, ToastKind::Info);
+                    }
+                }
+                Msg::Toast(t, k) => self.toast(t, k),
+                Msg::Watch(sig) => match sig {
+                    stowaway_core::watch::WatchSignal::LibraryChanged => {
+                        self.backend.quick_scan(true)
+                    }
+                    stowaway_core::watch::WatchSignal::DrivesChanged => {
+                        self.drives = stowaway_core::util::list_drives();
+                        let _ = self.db.refresh_availability();
+                        self.reload();
+                        self.backend.quick_scan(true);
+                    }
+                },
+                Msg::Tray(cmd) => match cmd {
+                    TrayCmd::Show => {
+                        crate::win::show_window();
+                        self.window_hidden = false;
+                    }
+                    TrayCmd::Quit => {
+                        self.quitting = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    TrayCmd::QuickScan => self.backend.quick_scan(false),
+                    TrayCmd::Launch(id) => self.actions.push(Action::Play(id)),
+                },
+                Msg::Pad(pad) => crate::pages::bigpicture::on_pad(self, ctx, pad),
+                Msg::Update(r) => {
+                    self.ui.update_msg = Some(match r {
+                        Ok((tag, url)) => {
+                            let cur = format!("v{}", env!("CARGO_PKG_VERSION"));
+                            if tag.trim_start_matches('v') == cur.trim_start_matches('v') {
+                                format!("You are up to date ({cur}).")
+                            } else {
+                                format!("Latest release is {tag}: {url}")
+                            }
+                        }
+                        Err(e) => format!("Could not check for updates: {e}"),
+                    });
+                }
+            }
+        }
+    }
+
+    fn update_presence(&mut self) {
+        if let Some(d) = &self.discord {
+            let playing = self
+                .running
+                .iter()
+                .find(|(_, s)| **s == RunState::Running)
+                .map(|(id, _)| *id);
+            d.set(
+                playing
+                    .and_then(|id| self.game(id))
+                    .map(|g| g.display_title().to_string()),
+            );
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let (ctrl, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
+        let pressed = |k: Key| ctx.input(|i| i.key_pressed(k));
+        if self.bigpicture {
+            return;
+        }
+        if ctrl && (pressed(Key::K) || pressed(Key::F)) {
+            self.focus_search = true;
+        }
+        if ctrl && shift && pressed(Key::S) {
+            self.actions.push(Action::QuickScan);
+        }
+        if ctrl && !shift {
+            for (k, pg) in [
+                (Key::Num1, Page::Home),
+                (Key::Num2, Page::Library),
+                (Key::Num3, Page::Platforms),
+                (Key::Num4, Page::Discovery),
+                (Key::Num5, Page::Stats),
+                (Key::Num6, Page::Settings),
+            ] {
+                if pressed(k) {
+                    self.actions.push(Action::Goto(pg));
+                }
+            }
+        }
+        if pressed(Key::F10) {
+            self.actions.push(Action::EnterBigPicture);
+        }
+        if pressed(Key::F11) {
+            let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
+        }
+        if pressed(Key::Escape) && !ctx.wants_keyboard_input() {
+            if !self.q.is_empty() {
+                self.q.clear();
+                self.view_dirty = true;
+            } else if matches!(self.page, Page::Details(_)) {
+                self.actions.push(Action::Back);
+            }
+        }
+        if pressed(Key::Escape) && !matches!(self.dialog, Dialog::None) {
+            self.dialog = Dialog::None;
+        }
+    }
+
+    fn handle_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            let to_tray = self.settings.read().close_to_tray && self.tray.is_some();
+            if to_tray {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                crate::win::hide_window();
+                self.window_hidden = true;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ chrome
+
+    fn resize_borders(&self, ctx: &egui::Context) {
+        let (maximized, fullscreen) = ctx.input(|i| {
+            (
+                i.viewport().maximized.unwrap_or(false),
+                i.viewport().fullscreen.unwrap_or(false),
+            )
+        });
+        if maximized || fullscreen {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let Some(pos) = ctx.pointer_latest_pos() else {
+            return;
+        };
+        let m = 5.0;
+        let (l, r, t, b) = (
+            pos.x < screen.left() + m,
+            pos.x > screen.right() - m,
+            pos.y < screen.top() + m,
+            pos.y > screen.bottom() - m,
+        );
+        use egui::viewport::ResizeDirection as D;
+        let dir = match (l, r, t, b) {
+            (true, _, true, _) => Some(D::NorthWest),
+            (_, true, true, _) => Some(D::NorthEast),
+            (true, _, _, true) => Some(D::SouthWest),
+            (_, true, _, true) => Some(D::SouthEast),
+            (true, ..) => Some(D::West),
+            (_, true, ..) => Some(D::East),
+            (_, _, true, _) => Some(D::North),
+            (_, _, _, true) => Some(D::South),
+            _ => None,
+        };
+        if let Some(d) = dir {
+            let icon = match d {
+                D::North | D::South => egui::CursorIcon::ResizeVertical,
+                D::East | D::West => egui::CursorIcon::ResizeHorizontal,
+                D::NorthWest | D::SouthEast => egui::CursorIcon::ResizeNwSe,
+                D::NorthEast | D::SouthWest => egui::CursorIcon::ResizeNeSw,
+            };
+            ctx.set_cursor_icon(icon);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+            }
+        }
+    }
+
+    fn title_bar(&mut self, ctx: &egui::Context) {
+        let pal = p();
+        egui::TopBottomPanel::top("titlebar")
+            .exact_height(46.0)
+            .frame(egui::Frame::new().fill(pal.bg1).stroke(Stroke::NONE))
+            .show(ctx, |ui| {
+                let bar = ui.max_rect();
+                // drag region
+                let drag = ui.interact(bar, egui::Id::new("drag"), Sense::click_and_drag());
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+                }
+                ui.painter().hline(
+                    bar.x_range(),
+                    bar.bottom() - 0.5,
+                    Stroke::new(1.0, pal.line),
+                );
+                // brand
+                let mark = Rect::from_min_size(
+                    pos2(bar.left() + 16.0, bar.center().y - 10.0),
+                    vec2(20.0, 20.0),
+                );
+                paint_logo(ui.painter(), mark, pal.accent);
+                ui.painter().text(
+                    pos2(mark.right() + 10.0, bar.center().y),
+                    Align2::LEFT_CENTER,
+                    "Stowaway",
+                    theme::heading(16.0),
+                    pal.text,
+                );
+
+                // window buttons
+                let mut x = bar.right();
+                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                for (icon, kind) in [
+                    (Icon::Close, 0),
+                    (
+                        if maximized {
+                            Icon::Restore
+                        } else {
+                            Icon::Maximize
+                        },
+                        1,
+                    ),
+                    (Icon::Minimize, 2),
+                ] {
+                    let r = Rect::from_min_size(
+                        pos2(x - 46.0, bar.top()),
+                        vec2(46.0, bar.height() - 1.0),
+                    );
+                    x -= 46.0;
+                    let resp = ui.interact(r, egui::Id::new(("wb", kind)), Sense::click());
+                    let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.1);
+                    let bg = if kind == 0 {
+                        theme::with_alpha(pal.danger, (230.0 * t) as u8)
+                    } else {
+                        theme::with_alpha(pal.text, (24.0 * t) as u8)
+                    };
+                    ui.painter().rect_filled(r, CornerRadius::ZERO, bg);
+                    let col = if kind == 0 && t > 0.5 {
+                        Color32::WHITE
+                    } else {
+                        pal.dim
+                    };
+                    crate::icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(r.center(), vec2(14.0, 14.0)),
+                        icon,
+                        col,
+                    );
+                    if resp.clicked() {
+                        match kind {
+                            0 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                            1 => {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized))
+                            }
+                            _ => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                        }
+                    }
+                }
+                // big picture + scan chip
+                let bp = Rect::from_center_size(pos2(x - 24.0, bar.center().y), vec2(34.0, 34.0));
+                let resp = ui
+                    .interact(bp, egui::Id::new("bp_btn"), Sense::click())
+                    .on_hover_text("Big Picture mode (F10)");
+                let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.12);
+                ui.painter().rect_filled(
+                    bp,
+                    CornerRadius::same(8),
+                    theme::with_alpha(pal.text, (22.0 * t) as u8),
+                );
+                crate::icons::paint(
+                    ui.painter(),
+                    bp.shrink(8.0),
+                    Icon::Tv,
+                    theme::mix(pal.dim, pal.text, t),
+                );
+                if resp.clicked() {
+                    self.actions.push(Action::EnterBigPicture);
+                }
+                x -= 48.0;
+                let scanning = self
+                    .backend
+                    .quick_running
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    || self.deep_running();
+                if scanning {
+                    let label = if self.deep_running() {
+                        "Deep scan running".to_string()
+                    } else if self.scan_step.is_empty() {
+                        "Scanning".to_string()
+                    } else {
+                        format!("Scanning: {}", self.scan_step)
+                    };
+                    let font = FontId::proportional(12.5);
+                    let tw = ui
+                        .painter()
+                        .layout_no_wrap(label.clone(), font.clone(), pal.dim)
+                        .size()
+                        .x;
+                    let r = Rect::from_min_max(
+                        pos2(x - tw - 38.0, bar.center().y - 13.0),
+                        pos2(x, bar.center().y + 13.0),
+                    );
+                    let resp = ui.interact(r, egui::Id::new("scan_chip"), Sense::click());
+                    ui.painter().rect_filled(r, CornerRadius::same(13), pal.bg2);
+                    ui.painter().rect_stroke(
+                        r,
+                        CornerRadius::same(13),
+                        Stroke::new(1.0, theme::with_alpha(pal.accent, 120)),
+                        StrokeKind::Inside,
+                    );
+                    let pulse = if theme::reduced() {
+                        1.0
+                    } else {
+                        0.55 + 0.45 * ((ctx.input(|i| i.time) * 4.0).sin() as f32 * 0.5 + 0.5)
+                    };
+                    ui.painter().circle_filled(
+                        pos2(r.left() + 14.0, r.center().y),
+                        4.0,
+                        theme::with_alpha(pal.accent, (255.0 * pulse) as u8),
+                    );
+                    ui.painter().text(
+                        pos2(r.left() + 26.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        font,
+                        pal.dim,
+                    );
+                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                    if resp.clicked() {
+                        self.actions.push(Action::Goto(Page::Discovery));
+                    }
+                }
+                // search pill (centred)
+                let sw = (bar.width() * 0.34).clamp(220.0, 460.0);
+                let sr =
+                    Rect::from_center_size(pos2(bar.center().x, bar.center().y), vec2(sw, 30.0));
+                let focused_id = egui::Id::new("global_search");
+                let has_focus = ctx.memory(|m| m.has_focus(focused_id));
+                let ft = theme::anim(ctx, focused_id.with("f"), has_focus, 0.16);
+                ui.painter().rect_filled(
+                    sr,
+                    CornerRadius::same(15),
+                    theme::mix(pal.bg2, pal.bg3, ft),
+                );
+                ui.painter().rect_stroke(
+                    sr,
+                    CornerRadius::same(15),
+                    Stroke::new(1.0, theme::mix(pal.line, pal.accent, ft)),
+                    StrokeKind::Inside,
+                );
+                crate::icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(pos2(sr.left() + 17.0, sr.center().y), vec2(15.0, 15.0)),
+                    Icon::Search,
+                    pal.faint,
+                );
+                let edit_rect = Rect::from_min_max(
+                    pos2(sr.left() + 32.0, sr.top() + 2.0),
+                    pos2(sr.right() - 28.0, sr.bottom() - 2.0),
+                );
+                let mut q = self.q.clone();
+                let te = egui::TextEdit::singleline(&mut q)
+                    .id(focused_id)
+                    .hint_text(egui::RichText::new("Search your library   Ctrl+K").color(pal.faint))
+                    .frame(false)
+                    .desired_width(edit_rect.width())
+                    .margin(vec2(0.0, 5.0));
+                let resp = ui.put(edit_rect, te);
+                if self.focus_search {
+                    resp.request_focus();
+                    self.focus_search = false;
+                }
+                if q != self.q {
+                    self.q = q;
+                    self.view_dirty = true;
+                    if self.page != Page::Library {
+                        self.actions.push(Action::Goto(Page::Library));
+                    }
+                }
+                if !self.q.is_empty() {
+                    let cr = Rect::from_center_size(
+                        pos2(sr.right() - 16.0, sr.center().y),
+                        vec2(18.0, 18.0),
+                    );
+                    let c = ui.interact(cr, egui::Id::new("clear_search"), Sense::click());
+                    crate::icons::paint(
+                        ui.painter(),
+                        cr.shrink(4.0),
+                        Icon::Close,
+                        if c.hovered() { pal.text } else { pal.faint },
+                    );
+                    if c.clicked() {
+                        self.q.clear();
+                        self.view_dirty = true;
+                    }
+                }
+            });
+    }
+
+    pub fn deep_running(&self) -> bool {
+        self.backend
+            .deep
+            .lock()
+            .as_ref()
+            .is_some_and(|h| !h.finished.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn rail(&mut self, ctx: &egui::Context) {
+        let pal = p();
+        let id = egui::Id::new("rail");
+        let hovered = ctx
+            .pointer_hover_pos()
+            .is_some_and(|p| p.x < 62.0 + 4.0 && p.y > 46.0)
+            || ctx.animate_value_with_time(id.with("w"), 0.0, 0.0) > 0.5;
+        let _ = hovered;
+        let target_open = ctx.pointer_hover_pos().is_some_and(|pos| {
+            let w_now = ctx.animate_value_with_time(id.with("width"), 0.0, 0.0);
+            pos.x < (62.0 + w_now).max(66.0) && pos.y > 46.0
+        });
+        let open_t = theme::anim(ctx, id.with("open"), target_open, 0.18);
+        let width = 62.0 + 142.0 * open_t;
+        ctx.animate_value_with_time(id.with("width"), 142.0 * open_t, 0.0);
+        egui::SidePanel::left("rail")
+            .exact_width(62.0)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(pal.bg1))
+            .show(ctx, |ui| {
+                // The rail expands as an overlay so page content does not reflow.
+                let full = ui.max_rect();
+                let painter = ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("rail_overlay"),
+                ));
+                let rect = Rect::from_min_size(full.min, vec2(width, full.height()));
+                painter.rect_filled(rect, CornerRadius::ZERO, pal.bg1);
+                painter.vline(
+                    rect.right() - 0.5,
+                    rect.y_range(),
+                    Stroke::new(1.0, pal.line),
+                );
+                if open_t > 0.01 {
+                    painter.add(
+                        egui::epaint::Shadow {
+                            offset: [6, 0],
+                            blur: 24,
+                            spread: 0,
+                            color: Color32::from_black_alpha((70.0 * open_t) as u8),
+                        }
+                        .as_shape(rect, CornerRadius::ZERO),
+                    );
+                    painter.rect_filled(rect, CornerRadius::ZERO, pal.bg1);
+                    painter.vline(
+                        rect.right() - 0.5,
+                        rect.y_range(),
+                        Stroke::new(1.0, pal.line),
+                    );
+                }
+                let items: [(Icon, &str, Page); 5] = [
+                    (Icon::Home, "Home", Page::Home),
+                    (Icon::Library, "Library", Page::Library),
+                    (Icon::Platforms, "Platforms", Page::Platforms),
+                    (Icon::Discovery, "Discovery", Page::Discovery),
+                    (Icon::Stats, "Statistics", Page::Stats),
+                ];
+                let mut y = rect.top() + 14.0;
+                let review_n = self.review.len();
+                for (icon, label, pg) in items {
+                    let r =
+                        Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(width - 16.0, 42.0));
+                    self.rail_item(
+                        ctx,
+                        &painter,
+                        r,
+                        icon,
+                        label,
+                        pg,
+                        open_t,
+                        if pg == Page::Discovery { review_n } else { 0 },
+                    );
+                    y += 46.0;
+                }
+                let r = Rect::from_min_size(
+                    pos2(rect.left() + 8.0, rect.bottom() - 56.0),
+                    vec2(width - 16.0, 42.0),
+                );
+                self.rail_item(
+                    ctx,
+                    &painter,
+                    r,
+                    Icon::Settings,
+                    "Settings",
+                    Page::Settings,
+                    open_t,
+                    0,
+                );
+            });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rail_item(
+        &mut self,
+        ctx: &egui::Context,
+        painter: &egui::Painter,
+        r: Rect,
+        icon: Icon,
+        label: &str,
+        pg: Page,
+        open_t: f32,
+        badge: usize,
+    ) {
+        let pal = p();
+        let active = std::mem::discriminant(&self.page) == std::mem::discriminant(&pg)
+            || (pg == Page::Library && matches!(self.page, Page::Details(_)));
+        let id = egui::Id::new(("rail_item", label));
+        let resp = egui::Area::new(id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(r.min)
+            .show(ctx, |ui| {
+                let (rr, resp) = ui.allocate_exact_size(r.size(), Sense::click());
+                let _ = rr;
+                resp
+            });
+        let resp = resp.inner;
+        let hov = theme::anim(ctx, id.with("h"), resp.hovered(), 0.12);
+        let act = theme::anim(ctx, id.with("a"), active, 0.2);
+        painter.rect_filled(
+            r,
+            CornerRadius::same(9),
+            theme::with_alpha(pal.text, (14.0 * hov * (1.0 - act)) as u8),
+        );
+        painter.rect_filled(
+            r,
+            CornerRadius::same(9),
+            theme::with_alpha(pal.accent, (38.0 * act) as u8),
+        );
+        if act > 0.01 {
+            let bar = Rect::from_min_size(
+                pos2(r.left() - 8.0, r.center().y - 11.0 * act),
+                vec2(3.0, 22.0 * act),
+            );
+            painter.rect_filled(bar, CornerRadius::same(2), pal.accent);
+        }
+        let col = theme::mix(theme::mix(pal.dim, pal.text, hov), pal.accent, act);
+        crate::icons::paint(
+            painter,
+            Rect::from_center_size(pos2(r.left() + 25.0, r.center().y), vec2(20.0, 20.0)),
+            icon,
+            col,
+        );
+        if open_t > 0.05 {
+            painter.text(
+                pos2(r.left() + 52.0, r.center().y),
+                Align2::LEFT_CENTER,
+                label,
+                FontId::proportional(14.5),
+                theme::with_alpha(col, (255.0 * open_t) as u8),
+            );
+        }
+        if badge > 0 {
+            let c = pos2(r.left() + 36.0, r.center().y - 10.0);
+            painter.circle_filled(c, 7.0, pal.accent);
+            painter.text(
+                c,
+                Align2::CENTER_CENTER,
+                badge.min(99).to_string(),
+                FontId::proportional(9.5),
+                pal.accent_text,
+            );
+        }
+        if resp.clicked() {
+            self.actions.push(Action::Goto(pg));
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+
+    fn toasts_ui(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        for t in &mut self.toasts {
+            if t.born == 0.0 {
+                t.born = now;
+            }
+        }
+        self.toasts.retain(|t| now - t.born < 6.0);
+        if self.toasts.is_empty() {
+            return;
+        }
+        let pal = p();
+        let screen = ctx.screen_rect();
+        let mut y = screen.bottom() - 18.0;
+        for (i, t) in self.toasts.iter().enumerate().rev() {
+            let age = (now - t.born) as f32;
+            let a = (age / 0.2)
+                .min(1.0)
+                .min(((6.0 - age) / 0.4).clamp(0.0, 1.0));
+            let font = FontId::proportional(13.5);
+            let galley = ctx.fonts(|f| f.layout(t.text.clone(), font.clone(), pal.text, 420.0));
+            let size = galley.size() + vec2(48.0, 24.0);
+            let rect = Rect::from_min_size(
+                pos2(
+                    screen.right() - size.x - 20.0 + (1.0 - a) * 30.0,
+                    y - size.y,
+                ),
+                size,
+            );
+            y -= size.y + 10.0;
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new(("toast", i)),
+            ));
+            let c = match t.kind {
+                ToastKind::Info => pal.accent,
+                ToastKind::Success => pal.ok,
+                ToastKind::Error => pal.danger,
+            };
+            painter.add(
+                egui::epaint::Shadow {
+                    offset: [0, 6],
+                    blur: 18,
+                    spread: 0,
+                    color: Color32::from_black_alpha((90.0 * a) as u8),
+                }
+                .as_shape(rect, CornerRadius::same(10)),
+            );
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(10),
+                theme::with_alpha(pal.bg3, (250.0 * a) as u8),
+            );
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(10),
+                Stroke::new(1.0, theme::with_alpha(pal.line, (255.0 * a) as u8)),
+                StrokeKind::Inside,
+            );
+            painter.rect_filled(
+                Rect::from_min_size(rect.min, vec2(4.0, rect.height())),
+                CornerRadius {
+                    nw: 10,
+                    sw: 10,
+                    ne: 0,
+                    se: 0,
+                },
+                theme::with_alpha(c, (255.0 * a) as u8),
+            );
+            painter.galley(
+                rect.min + vec2(24.0, 12.0),
+                galley,
+                theme::with_alpha(pal.text, (255.0 * a) as u8),
+            );
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if matches!(self.dialog, Dialog::None) {
+            return;
+        }
+        let pal = p();
+        // dim backdrop that also blocks clicks to the page below
+        let screen = ctx.screen_rect();
+        egui::Area::new(egui::Id::new("backdrop"))
+            .order(egui::Order::Middle)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter()
+                    .rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(150));
+                let _ = resp;
+            });
+        let mut close = false;
+        let mut new_actions: Vec<Action> = Vec::new();
+        let title = match &self.dialog {
+            Dialog::AddGame { .. } => "Add a game manually",
+            Dialog::ConfirmRemove(_) => "Remove from library?",
+            Dialog::Rename(..) => "Rename game",
+            Dialog::NewCollection(_) => "New collection",
+            Dialog::AddEmulator(_) => "Add an emulator library",
+            Dialog::ConfirmRestore(_) => "Restore this backup?",
+            Dialog::None => "",
+        };
+        let games = self.games.clone();
+        egui::Window::new(title)
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .frame(egui::Frame::new().fill(pal.bg2).stroke(Stroke::new(1.0, pal.line)).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::same(22)))
+            .fixed_size(vec2(440.0, 0.0))
+            .show(ctx, |ui| {
+                match &mut self.dialog {
+                    Dialog::AddGame { title, exe, args } => {
+                        ui.label(w::dim("Pick the game's executable. Stowaway only stores the path; files are never touched."));
+                        ui.add_space(8.0);
+                        ui.label("Title");
+                        ui.add(egui::TextEdit::singleline(title).desired_width(f32::INFINITY));
+                        ui.label("Executable");
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(exe).desired_width(300.0));
+                            if w::ghost_button(ui, "Browse", Some(Icon::Folder)).clicked() {
+                                if let Some(f) = rfd::FileDialog::new().add_filter("Programs", &["exe", "bat", "cmd", "lnk"]).pick_file() {
+                                    if title.trim().is_empty() {
+                                        *title = stowaway_core::classify::pretty_title(&f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+                                    }
+                                    *exe = f.display().to_string();
+                                }
+                            }
+                        });
+                        ui.label("Launch arguments (optional)");
+                        ui.add(egui::TextEdit::singleline(args).desired_width(f32::INFINITY));
+                        let path = PathBuf::from(exe.trim());
+                        let valid = stowaway_core::util::validate_exe_path(&path);
+                        if !exe.trim().is_empty() {
+                            if let Err(e) = &valid {
+                                ui.colored_label(pal.danger, e);
+                            }
+                        }
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if w::accent_button(ui, "Add game", Some(Icon::Plus), valid.is_ok() && !title.trim().is_empty()).clicked() {
+                                new_actions.push(Action::AddManualGame { title: title.trim().to_string(), exe: path, args: args.clone() });
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::ConfirmRemove(id) => {
+                        let name = games.iter().find(|g| g.id == *id).map(|g| g.display_title().to_string()).unwrap_or_default();
+                        ui.label(format!("{name} will disappear from your library."));
+                        ui.label(w::dim("Game files on disk are never deleted. If a launcher still reports this game it can reappear after a scan; use Hide to keep it away permanently."));
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            if w::accent_button(ui, "Remove", Some(Icon::Trash), true).clicked() {
+                                new_actions.push(Action::Remove(*id));
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::Rename(id, text) => {
+                        ui.label(w::dim("Leave empty to restore the detected title."));
+                        let r = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                        r.request_focus();
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                            if w::accent_button(ui, "Save", Some(Icon::Check), true).clicked() || enter {
+                                new_actions.push(Action::Rename(*id, if text.trim().is_empty() { None } else { Some(text.trim().to_string()) }));
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::NewCollection(name) => {
+                        let r = ui.add(egui::TextEdit::singleline(name).hint_text("e.g. Co-op with friends").desired_width(f32::INFINITY));
+                        r.request_focus();
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                            if (w::accent_button(ui, "Create", Some(Icon::Plus), !name.trim().is_empty()).clicked() || enter) && !name.trim().is_empty() {
+                                new_actions.push(Action::CreateCollection(name.trim().to_string()));
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::AddEmulator(cfg) => {
+                        ui.label(w::dim("Every file with a matching extension in the ROM folder becomes a library entry launched through this emulator."));
+                        ui.add_space(6.0);
+                        ui.label("Name");
+                        ui.add(egui::TextEdit::singleline(&mut cfg.name).desired_width(f32::INFINITY));
+                        ui.label("Emulator executable");
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut cfg.exe).desired_width(300.0));
+                            if w::ghost_button(ui, "Browse", Some(Icon::Folder)).clicked() {
+                                if let Some(f) = rfd::FileDialog::new().add_filter("Programs", &["exe"]).pick_file() {
+                                    cfg.exe = f.display().to_string();
+                                }
+                            }
+                        });
+                        ui.label("ROM folder");
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut cfg.rom_dir).desired_width(300.0));
+                            if w::ghost_button(ui, "Browse", Some(Icon::Folder)).clicked() {
+                                if let Some(f) = rfd::FileDialog::new().pick_folder() {
+                                    cfg.rom_dir = f.display().to_string();
+                                }
+                            }
+                        });
+                        ui.label("ROM extensions (space separated)");
+                        ui.add(egui::TextEdit::singleline(&mut cfg.extensions).hint_text("iso cue chd").desired_width(f32::INFINITY));
+                        ui.label("Arguments ({rom} is replaced by the ROM path)");
+                        ui.add(egui::TextEdit::singleline(&mut cfg.args).desired_width(f32::INFINITY));
+                        let ok = !cfg.name.trim().is_empty() && stowaway_core::util::validate_exe_path(std::path::Path::new(cfg.exe.trim())).is_ok() && std::path::Path::new(cfg.rom_dir.trim()).is_dir() && !cfg.extensions.trim().is_empty();
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if w::accent_button(ui, "Add", Some(Icon::Plus), ok).clicked() {
+                                self.settings.write().emulators.push(cfg.clone());
+                                new_actions.push(Action::SaveSettings);
+                                new_actions.push(Action::QuickScan);
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::ConfirmRestore(path) => {
+                        ui.label("Your current library database will be replaced by the selected backup. A backup of the current state is saved first.");
+                        ui.label(w::dim(path.display().to_string()));
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            if w::accent_button(ui, "Restore", Some(Icon::Refresh), true).clicked() {
+                                new_actions.push(Action::RestoreBackup(path.clone()));
+                                close = true;
+                            }
+                            if w::ghost_button(ui, "Cancel", None).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    Dialog::None => {}
+                }
+            });
+        self.actions.extend(new_actions);
+        if close {
+            self.dialog = Dialog::None;
+        }
+    }
+
+    // ------------------------------------------------------------ actions
+
+    fn run_actions(&mut self, ctx: &egui::Context) {
+        let actions = std::mem::take(&mut self.actions);
+        for a in actions {
+            self.handle(ctx, a);
+        }
+    }
+
+    fn handle(&mut self, ctx: &egui::Context, a: Action) {
+        let db_err = |app: &mut App, r: stowaway_core::Result<()>| {
+            if let Err(e) = r {
+                app.toast(format!("Database error: {e}"), ToastKind::Error);
+            }
+        };
+        match a {
+            Action::Goto(pg) => {
+                if self.bigpicture {
+                    self.bigpicture = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                }
+                self.goto(pg, ctx)
+            }
+            Action::Back => {
+                let prev = self.history.pop().unwrap_or(Page::Library);
+                self.page = if matches!(prev, Page::Details(_)) {
+                    Page::Library
+                } else {
+                    prev
+                };
+                self.page_t0 = ctx.input(|i| i.time);
+            }
+            Action::Play(id) | Action::PlayInstall(id, _)
+                if matches!(
+                    self.run_state(id),
+                    RunState::Launching | RunState::Running | RunState::Closing
+                ) =>
+            {
+                self.toast("That game is already running.", ToastKind::Info);
+            }
+            Action::Play(id) => self.play(id, None),
+            Action::PlayInstall(id, inst) => self.play(id, Some(inst)),
+            Action::CloseGame(id) => self
+                .backend
+                .tracker
+                .send(stowaway_core::process::Command::RequestClose(id)),
+            Action::ForceKill(id) => self
+                .backend
+                .tracker
+                .send(stowaway_core::process::Command::ForceKill(id)),
+            Action::ToggleFav(id) => {
+                let v = self.game(id).is_some_and(|g| !g.favorite);
+                let r = self.db.set_favorite(id, v);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::SetHidden(id, v) => {
+                let r = self.db.set_hidden(id, v);
+                db_err(self, r);
+                self.reload();
+                self.toast(
+                    if v {
+                        "Game hidden from the library."
+                    } else {
+                        "Game is visible again."
+                    },
+                    ToastKind::Info,
+                );
+            }
+            Action::Remove(id) => {
+                let r = self.db.remove_game(id);
+                db_err(self, r);
+                if matches!(self.page, Page::Details(i) if i == id) {
+                    self.page = Page::Library;
+                }
+                self.reload();
+                self.toast(
+                    "Removed from the library. No files were deleted.",
+                    ToastKind::Success,
+                );
+            }
+            Action::Rename(id, t) => {
+                let r = self.db.rename(id, t.as_deref());
+                db_err(self, r);
+                self.reload();
+            }
+            Action::OpenFolder(p) => {
+                if let Err(e) = stowaway_core::launch::open_folder(&p) {
+                    self.toast(e, ToastKind::Error);
+                }
+            }
+            Action::AddTag(id, t) => {
+                let r = self.db.add_tag(id, &t);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::RemoveTag(id, t) => {
+                let r = self.db.remove_tag(id, &t);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::SetCollection(g, c, m) => {
+                let r = self.db.set_in_collection(c, g, m);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::CreateCollection(n) => match self.db.create_collection(&n) {
+                Ok(_) => self.reload(),
+                Err(e) => self.toast(
+                    format!("Could not create collection: {e}"),
+                    ToastKind::Error,
+                ),
+            },
+            Action::DeleteCollection(id) => {
+                let r = self.db.delete_collection(id);
+                db_err(self, r);
+                if self.filters.collection == Some(id) {
+                    self.filters.collection = None;
+                }
+                self.reload();
+            }
+            Action::SetDefaultInstall(g, i) => {
+                let r = self.db.set_default_install(g, i);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::SetLaunchOptions { install, args, wd } => {
+                if let Some(w) = &wd {
+                    if !w.is_dir() {
+                        self.toast("That working directory does not exist.", ToastKind::Error);
+                        return;
+                    }
+                }
+                let r = self.db.set_launch_options(install, &args, wd.as_deref());
+                db_err(self, r);
+                self.reload();
+                self.toast("Launch settings saved.", ToastKind::Success);
+            }
+            Action::PickArt(id, slot) => {
+                let Some(f) = rfd::FileDialog::new()
+                    .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file()
+                else {
+                    return;
+                };
+                let name = match slot {
+                    ArtSlot::Cover => "cover",
+                    ArtSlot::Background => "background",
+                    ArtSlot::Logo => "logo",
+                };
+                let ext = f
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("png")
+                    .to_lowercase();
+                if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                    self.toast("Please choose a PNG, JPG or WebP image.", ToastKind::Error);
+                    return;
+                }
+                let dest_dir = self.paths.user_art.join(id.to_string());
+                let dest = dest_dir.join(format!("{name}-{}.{ext}", now_ts()));
+                let ok = std::fs::create_dir_all(&dest_dir)
+                    .and_then(|_| std::fs::copy(&f, &dest))
+                    .is_ok();
+                if !ok {
+                    self.toast("Could not copy that image.", ToastKind::Error);
+                    return;
+                }
+                if image::open(&dest).is_err() {
+                    let _ = std::fs::remove_file(&dest);
+                    self.toast("That file is not a readable image.", ToastKind::Error);
+                    return;
+                }
+                let r = self.db.set_user_art(id, slot, Some(&dest));
+                db_err(self, r);
+                self.reload();
+                self.toast("Custom artwork applied.", ToastKind::Success);
+            }
+            Action::ResetArt(id, slot) => {
+                let r = self.db.set_user_art(id, slot, None);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::RefreshMeta(id) => {
+                if let Some(g) = self.game(id) {
+                    self.backend
+                        .meta
+                        .send(stowaway_core::metadata::MetaCmd::Refresh(
+                            stowaway_core::metadata::MetaRequest {
+                                game_id: id,
+                                title: g.title.clone(),
+                                steam_appid: g.installs.iter().find_map(|i| i.steam_appid),
+                            },
+                        ));
+                    self.toast("Looking up artwork and details…", ToastKind::Info);
+                }
+            }
+            Action::Shortcut(id) => {
+                if let Some(g) = self.game(id) {
+                    match stowaway_core::launch::create_desktop_shortcut(
+                        g.display_title(),
+                        id,
+                        &self.exe_path,
+                    ) {
+                        Ok(p) => self.toast(
+                            format!(
+                                "Desktop shortcut created: {}",
+                                p.file_name().unwrap_or_default().to_string_lossy()
+                            ),
+                            ToastKind::Success,
+                        ),
+                        Err(e) => self.toast(e, ToastKind::Error),
+                    }
+                }
+            }
+            Action::ConfirmInstall(i) => {
+                let r = self.db.set_install_status(i, InstallStatus::Confirmed);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::RejectInstall(i) => {
+                let r = self.db.set_install_status(i, InstallStatus::Rejected);
+                db_err(self, r);
+                self.reload();
+            }
+            Action::QuickScan => {
+                if self
+                    .backend
+                    .quick_running
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    self.toast("A scan is already running.", ToastKind::Info);
+                } else {
+                    self.backend.quick_scan(false);
+                }
+            }
+            Action::DeepScan(roots) => {
+                if roots.is_empty() {
+                    self.toast(
+                        "Select at least one drive or folder to scan.",
+                        ToastKind::Error,
+                    );
+                } else if self.deep_running() {
+                    self.toast("A deep scan is already running.", ToastKind::Info);
+                } else {
+                    self.backend.deep_scan(roots);
+                }
+            }
+            Action::AddExclusion(p) => {
+                let r = self.db.add_exclusion(&p);
+                db_err(self, r);
+            }
+            Action::RemoveExclusion(p) => {
+                let r = self.db.remove_exclusion(&p);
+                db_err(self, r);
+            }
+            Action::AddScanRoot(p) => {
+                let r = self.db.add_scan_root(&p);
+                db_err(self, r);
+                self.backend.quick_scan(false);
+            }
+            Action::RemoveScanRoot(p) => {
+                let r = self.db.remove_scan_root(&p);
+                db_err(self, r);
+            }
+            Action::OpenLauncher(pl) => {
+                if let Err(e) = stowaway_core::launch::open_launcher(pl) {
+                    self.toast(e, ToastKind::Error);
+                }
+            }
+            Action::ShowInLibrary(pl) => {
+                self.filters = Filters {
+                    platform: Some(pl),
+                    ..Default::default()
+                };
+                self.q.clear();
+                self.view_dirty = true;
+                self.goto(Page::Library, ctx);
+            }
+            Action::AddManualGame { title, exe, args } => {
+                match self.db.add_manual_game(&title, &exe, &args) {
+                    Ok(id) => {
+                        self.reload();
+                        self.backend.request_metadata(&self.games.clone(), true);
+                        self.toast(
+                            format!("{title} added to your library."),
+                            ToastKind::Success,
+                        );
+                        self.goto(Page::Details(id), ctx);
+                    }
+                    Err(e) => self.toast(format!("Could not add the game: {e}"), ToastKind::Error),
+                }
+            }
+            Action::SaveSettings => {
+                let s = self.settings.read().clone();
+                s.save(&self.db);
+                theme::set_reduce_motion(s.reduce_motion);
+                theme::apply(
+                    ctx,
+                    theme::palette(s.theme == Theme::Dark, s.accent),
+                    s.reduce_motion,
+                    s.ui_scale,
+                );
+                self.backend.start_watching();
+                self.refresh_discord_setting();
+            }
+            Action::BackupNow => {
+                let name = format!(
+                    "library-{}.db",
+                    chrono::Local::now().format("%Y%m%d-%H%M%S")
+                );
+                match self.db.backup_to(&self.paths.backups.join(&name)) {
+                    Ok(()) => {
+                        self.toast(format!("Backup saved: {name}"), ToastKind::Success);
+                        let keep = self.settings.read().backups_to_keep.max(1);
+                        prune_backups(&self.paths.backups, keep);
+                        self.ui.backups.clear();
+                    }
+                    Err(e) => self.toast(format!("Backup failed: {e}"), ToastKind::Error),
+                }
+            }
+            Action::RestoreBackup(path) => self.restore_backup(path),
+            Action::ExportLibrary => crate::pages::settings::export_library(self),
+            Action::ImportLibrary => crate::pages::settings::import_library(self),
+            Action::ClearArtCache => {
+                self.art.clear();
+                let _ = std::fs::remove_dir_all(&self.paths.art);
+                let _ = std::fs::create_dir_all(&self.paths.art);
+                let _ = self.db.conn().execute("UPDATE games SET cover_path=NULL, background_path=NULL, logo_path=NULL, meta_checked_at=NULL", []);
+                let _ = self.db.conn().execute("DELETE FROM meta_cache", []);
+                self.ui.art_cache_bytes = None;
+                self.reload();
+                self.toast(
+                    "Artwork cache cleared. Artwork will be fetched again.",
+                    ToastKind::Success,
+                );
+                self.backend.request_metadata(&self.games.clone(), false);
+            }
+            Action::ClearScanCache => {
+                let r = self.db.cache_clear();
+                db_err(self, r);
+                self.toast(
+                    "Scan cache cleared. The next deep scan will re-inspect every folder.",
+                    ToastKind::Success,
+                );
+            }
+            Action::ApplyStartup => {
+                let (on, min) = {
+                    let s = self.settings.read();
+                    (s.start_with_windows, s.start_minimized)
+                };
+                if let Err(e) = stowaway_core::launch::set_run_at_startup(on, &self.exe_path, min) {
+                    self.toast(
+                        format!("Could not change startup setting: {e}"),
+                        ToastKind::Error,
+                    );
+                }
+            }
+            Action::CheckUpdates => {
+                self.ui.update_msg = Some("Checking…".into());
+                self.backend.check_updates();
+            }
+            Action::EnterBigPicture => {
+                self.bigpicture = true;
+                self.ui.bp_index = 0;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            }
+            Action::ExitBigPicture => {
+                self.bigpicture = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+            Action::ClearHistory => {
+                let _ = self.db.conn().execute("DELETE FROM scans", []);
+            }
+        }
+    }
+
+    fn play(&mut self, id: i64, install: Option<i64>) {
+        let Some(g) = self.game(id).cloned() else {
+            return;
+        };
+        let inst = match install {
+            Some(i) => g.installs.iter().find(|x| x.id == i),
+            None => g.default_install(),
+        };
+        let Some(inst) = inst else {
+            self.toast("This game has no launchable install.", ToastKind::Error);
+            return;
+        };
+        match self.backend.launch(&g, inst) {
+            Ok(()) => {
+                self.toast(format!("Launching {}…", g.display_title()), ToastKind::Info);
+                self.reload();
+            }
+            Err(e) => {
+                self.running.remove(&id);
+                self.toast(e, ToastKind::Error);
+            }
+        }
+    }
+
+    fn restore_backup(&mut self, path: PathBuf) {
+        if let Err(e) = Db::validate_backup(&path) {
+            self.toast(format!("That backup cannot be used: {e}"), ToastKind::Error);
+            return;
+        }
+        // Save the current state first, then copy the backup over the live database.
+        let safety = self.paths.backups.join(format!(
+            "library-before-restore-{}.db",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ));
+        if let Err(e) = self.db.backup_to(&safety) {
+            self.toast(
+                format!("Could not save the current state first: {e}"),
+                ToastKind::Error,
+            );
+            return;
+        }
+        let conn = self.db.conn();
+        let ok = {
+            let p = path.to_string_lossy().replace('\'', "''");
+            conn.execute_batch(&format!(
+                "ATTACH DATABASE '{p}' AS bk;
+                 BEGIN;
+                 DELETE FROM tags; DELETE FROM collection_games; DELETE FROM collections; DELETE FROM sessions; DELETE FROM installs; DELETE FROM games;
+                 DELETE FROM exclusions; DELETE FROM scan_roots; DELETE FROM settings;
+                 INSERT INTO games SELECT * FROM bk.games;
+                 INSERT INTO installs SELECT * FROM bk.installs;
+                 INSERT INTO tags SELECT * FROM bk.tags;
+                 INSERT INTO collections SELECT * FROM bk.collections;
+                 INSERT INTO collection_games SELECT * FROM bk.collection_games;
+                 INSERT INTO sessions SELECT * FROM bk.sessions;
+                 INSERT INTO exclusions SELECT * FROM bk.exclusions;
+                 INSERT INTO scan_roots SELECT * FROM bk.scan_roots;
+                 INSERT INTO settings SELECT * FROM bk.settings;
+                 COMMIT;
+                 DETACH DATABASE bk;"
+            ))
+            .map_err(|e| {
+                let _ = conn.execute_batch("ROLLBACK; DETACH DATABASE bk;");
+                e.to_string()
+            })
+        };
+        match ok {
+            Ok(()) => {
+                *self.settings.write() = Settings::load(&self.db);
+                self.art.clear();
+                self.reload();
+                self.toast("Library restored from backup.", ToastKind::Success);
+            }
+            Err(e) => self.toast(
+                format!("Restore failed, nothing was changed: {e}"),
+                ToastKind::Error,
+            ),
+        }
+    }
+}
+
+fn build_blob(g: &Game) -> String {
+    let mut s = String::new();
+    s.push_str(&g.display_title().to_lowercase());
+    s.push(' ');
+    s.push_str(&g.title.to_lowercase());
+    for t in &g.tags {
+        s.push(' ');
+        s.push_str(&t.to_lowercase());
+    }
+    for x in &g.genres {
+        s.push(' ');
+        s.push_str(&x.to_lowercase());
+    }
+    if let Some(d) = &g.developer {
+        s.push(' ');
+        s.push_str(&d.to_lowercase());
+    }
+    for pl in g.platforms() {
+        s.push(' ');
+        s.push_str(&pl.label().to_lowercase());
+    }
+    s
+}
+
+pub fn paint_logo(painter: &egui::Painter, r: Rect, color: Color32) {
+    // a crate with a lid ajar: the stowaway's hiding place
+    let s = Stroke::new(2.0, color);
+    let body = Rect::from_min_max(
+        pos2(r.left() + 1.0, r.top() + 7.0),
+        pos2(r.right() - 1.0, r.bottom() - 1.0),
+    );
+    painter.rect_stroke(body, CornerRadius::same(3), s, StrokeKind::Inside);
+    painter.line_segment(
+        [
+            pos2(body.left() + 3.0, body.top() + 6.0),
+            pos2(body.right() - 3.0, body.top() + 6.0),
+        ],
+        Stroke::new(1.5, color),
+    );
+    painter.line_segment(
+        [
+            pos2(r.left() + 3.0, r.top() + 5.0),
+            pos2(r.right() - 1.0, r.top() + 1.0),
+        ],
+        s,
+    );
+    painter.circle_filled(pos2(body.center().x, body.center().y + 3.0), 1.8, color);
+}
+
+impl eframe::App for App {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        let c = p().bg0;
+        [
+            c.r() as f32 / 255.0,
+            c.g() as f32 / 255.0,
+            c.b() as f32 / 255.0,
+            1.0,
+        ]
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.pump_backend(ctx);
+        self.art.pump(ctx);
+        self.handle_close(ctx);
+        self.shortcuts(ctx);
+        if self.view_dirty {
+            self.rebuild_view();
+        }
+        if self.page_t0 == 0.0 {
+            self.page_t0 = ctx.input(|i| i.time) - 1.0;
+        }
+        if self.bigpicture {
+            crate::pages::bigpicture::ui(self, ctx);
+        } else {
+            self.resize_borders(ctx);
+            self.title_bar(ctx);
+            self.rail(ctx);
+            let pal = p();
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(pal.bg0))
+                .show(ctx, |ui| {
+                    let t = ((ctx.input(|i| i.time) - self.page_t0)
+                        / theme::dur(0.24).max(0.001) as f64)
+                        .clamp(0.0, 1.0) as f32;
+                    let t = if theme::reduced() {
+                        1.0
+                    } else {
+                        1.0 - (1.0 - t).powi(3)
+                    };
+                    if t < 1.0 {
+                        ctx.request_repaint();
+                    }
+                    ui.set_opacity(t.max(0.02));
+                    ui.add_space((1.0 - t) * 14.0);
+                    match self.page {
+                        Page::Home => crate::pages::home::ui(self, ui),
+                        Page::Library => crate::pages::library::ui(self, ui),
+                        Page::Details(id) => crate::pages::details::ui(self, ui, id),
+                        Page::Platforms => crate::pages::platforms::ui(self, ui),
+                        Page::Discovery => crate::pages::discovery::ui(self, ui),
+                        Page::Stats => crate::pages::stats::ui(self, ui),
+                        Page::Settings => crate::pages::settings::ui(self, ui),
+                    }
+                });
+            // startup overlay: a short fade from the brand screen
+            self.startup_overlay(ctx);
+        }
+        self.dialogs(ctx);
+        self.toasts_ui(ctx);
+        self.run_actions(ctx);
+        self.dev_screenshots(ctx);
+        // periodic light work: drive list refresh only while Discovery is open
+        let now = ctx.input(|i| i.time);
+        if self.page == Page::Discovery && now - self.drives_checked > 3.0 {
+            self.drives = stowaway_core::util::list_drives();
+            self.drives_checked = now;
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.backend
+            .tracker
+            .send(stowaway_core::process::Command::Shutdown);
+        self.backend
+            .meta
+            .send(stowaway_core::metadata::MetaCmd::Shutdown);
+        let s = self.settings.read().clone();
+        s.save(&self.db);
+    }
+}
+
+impl App {
+    /// Developer aid: `STOWAWAY_SHOT=<dir>[;page,page,...]` walks the pages, saving a PNG of each, then exits.
+    fn dev_screenshots(&mut self, ctx: &egui::Context) {
+        let Ok(spec) = std::env::var("STOWAWAY_SHOT") else {
+            return;
+        };
+        let (dir, pages) = spec.split_once(';').unwrap_or((
+            spec.as_str(),
+            "home,library,details,platforms,discovery,stats,settings,bigpicture",
+        ));
+        let pages: Vec<&str> = pages.split(',').collect();
+        let now = ctx.input(|i| i.time);
+        let step = self.ui.bp_row; // reuse as a step counter
+        let t_step = self.ui.last_art_size_check; // reuse as last-step timestamp
+        let shots: Vec<_> = ctx.input(|i| {
+            i.raw
+                .events
+                .iter()
+                .filter_map(|e| {
+                    if let egui::Event::Screenshot { image, .. } = e {
+                        Some(image.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        });
+        for img in shots {
+            let name = pages.get(step.saturating_sub(1)).copied().unwrap_or("x");
+            let _ = std::fs::create_dir_all(dir);
+            let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+            if let Some(buf) =
+                image::RgbaImage::from_raw(img.width() as u32, img.height() as u32, rgba)
+            {
+                let _ = buf.save(format!("{dir}/{name}.png"));
+            }
+        }
+        if now < 3.0 {
+            ctx.request_repaint();
+            return;
+        }
+        if now - t_step > 1.6 {
+            if step >= pages.len() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                if now - t_step > 2.5 {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                return;
+            }
+            let pg = pages[step];
+            self.bigpicture = false;
+            let first = self
+                .games
+                .iter()
+                .find(|g| g.favorite || g.last_played.is_some())
+                .or_else(|| self.games.first())
+                .map(|g| g.id)
+                .unwrap_or(0);
+            match pg {
+                "home" => self.page = Page::Home,
+                "library" => self.page = Page::Library,
+                "details" => self.page = Page::Details(first),
+                "platforms" => self.page = Page::Platforms,
+                "discovery" => self.page = Page::Discovery,
+                "stats" => self.page = Page::Stats,
+                "settings" => self.page = Page::Settings,
+                "bigpicture" => self.bigpicture = true,
+                _ => {}
+            }
+            self.page_t0 = now - 1.0;
+            self.ui.bp_row = step + 1;
+            self.ui.last_art_size_check = now;
+        } else if now - t_step > 1.0 && now - t_step < 1.1 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(60));
+    }
+
+    fn startup_overlay(&mut self, ctx: &egui::Context) {
+        let t = ctx.input(|i| i.time);
+        let dur = if theme::reduced() { 0.0 } else { 0.9 };
+        if t > dur + 0.1 || dur == 0.0 {
+            return;
+        }
+        let k = (t / dur).clamp(0.0, 1.0) as f32;
+        let out = ((k - 0.45) / 0.55).clamp(0.0, 1.0);
+        let a = 1.0 - out * out;
+        let pal = p();
+        let screen = ctx.screen_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("startup"),
+        ));
+        painter.rect_filled(
+            screen,
+            CornerRadius::ZERO,
+            theme::with_alpha(pal.bg0, (255.0 * a) as u8),
+        );
+        let rise = (1.0 - (k * 2.2).min(1.0)).powi(2) * 18.0;
+        let c = screen.center() + vec2(0.0, rise);
+        paint_logo(
+            &painter,
+            Rect::from_center_size(c - vec2(0.0, 18.0), vec2(48.0, 48.0)),
+            theme::with_alpha(pal.accent, (255.0 * a) as u8),
+        );
+        painter.text(
+            c + vec2(0.0, 30.0),
+            Align2::CENTER_CENTER,
+            "Stowaway",
+            theme::heading(26.0),
+            theme::with_alpha(pal.text, (255.0 * a) as u8),
+        );
+        ctx.request_repaint();
+    }
+}

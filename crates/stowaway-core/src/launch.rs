@@ -38,7 +38,7 @@ pub fn shell_open(target: &str, args: Option<&str>, cwd: Option<&Path>) -> Resul
     Err(match r {
         2 | 3 => "The file or program could not be found.".into(),
         5 => "Windows denied access to this program.".into(),
-        26 | 27 | 28 | 29 | 30 | 31 => {
+        26..=31 => {
             "Windows has no program registered for this launch link. The game's launcher may not be installed.".into()
         }
         other => format!("Windows could not start it (code {other})."),
@@ -48,44 +48,92 @@ pub fn shell_open(target: &str, args: Option<&str>, cwd: Option<&Path>) -> Resul
 /// Starts an install. Validates everything first and returns plain-language errors.
 pub fn launch(install: &Install) -> Result<LaunchOutcome, String> {
     if !install.available {
-        return Err(match install.install_dir.as_deref().or(install.exe.as_deref()) {
-            Some(p) if !crate::db::drive_root_present(p) => {
-                format!("The drive for {} is not connected. Reconnect it and try again.", p.display())
-            }
-            Some(p) => format!("The game files are no longer at {}. It may have been uninstalled or moved.", p.display()),
-            None => "This game is marked as unavailable.".into(),
-        });
+        return Err(
+            match install.install_dir.as_deref().or(install.exe.as_deref()) {
+                Some(p) if !crate::db::drive_root_present(p) => {
+                    format!(
+                        "The drive for {} is not connected. Reconnect it and try again.",
+                        p.display()
+                    )
+                }
+                Some(p) => format!(
+                    "The game files are no longer at {}. It may have been uninstalled or moved.",
+                    p.display()
+                ),
+                None => "This game is marked as unavailable.".into(),
+            },
+        );
     }
     match &install.launch {
         Launch::Uri(u) => {
             if !is_safe_uri(u) {
-                return Err("This launch link is not on the list of supported launcher protocols.".into());
+                return Err(
+                    "This launch link is not on the list of supported launcher protocols.".into(),
+                );
             }
-            shell_open(u, None, None).map_err(|e| {
-                format!("{e} ({} launcher link)", install.platform.label())
-            })?;
-            Ok(LaunchOutcome { pid: None, note: Some(format!("Opened through {}", install.platform.label())) })
+            shell_open(u, None, None)
+                .map_err(|e| format!("{e} ({} launcher link)", install.platform.label()))?;
+            Ok(LaunchOutcome {
+                pid: None,
+                note: Some(format!("Opened through {}", install.platform.label())),
+            })
         }
         Launch::Exe(p) => {
-            util::validate_exe_path(p).map_err(|e| format!("Cannot launch {}: {e}", p.display()))?;
+            util::validate_exe_path(p)
+                .map_err(|e| format!("Cannot launch {}: {e}", p.display()))?;
             let args = util::split_args(&install.launch_args);
             let cwd: PathBuf = match &install.working_dir {
                 Some(w) if w.is_dir() => w.clone(),
-                Some(w) => return Err(format!("The configured working directory {} does not exist.", w.display())),
-                None => p.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("C:\\")),
+                Some(w) => {
+                    return Err(format!(
+                        "The configured working directory {} does not exist.",
+                        w.display()
+                    ))
+                }
+                None => p
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| PathBuf::from("C:\\")),
             };
-            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             if ext == "lnk" {
                 shell_open(&p.to_string_lossy(), None, Some(&cwd))?;
-                return Ok(LaunchOutcome { pid: None, note: None });
+                return Ok(LaunchOutcome {
+                    pid: None,
+                    note: None,
+                });
             }
-            match std::process::Command::new(p).args(&args).current_dir(&cwd).spawn() {
-                Ok(child) => Ok(LaunchOutcome { pid: Some(child.id()), note: None }),
+            match std::process::Command::new(p)
+                .args(&args)
+                .current_dir(&cwd)
+                .spawn()
+            {
+                Ok(child) => Ok(LaunchOutcome {
+                    pid: Some(child.id()),
+                    note: None,
+                }),
                 Err(e) if e.raw_os_error() == Some(740) => {
                     // The game manifest requires administrator rights; let Windows show its own UAC prompt.
                     let joined = install.launch_args.clone();
-                    shell_open(&p.to_string_lossy(), if joined.is_empty() { None } else { Some(&joined) }, Some(&cwd))?;
-                    Ok(LaunchOutcome { pid: None, note: Some("Windows asked for administrator approval for this game.".into()) })
+                    shell_open(
+                        &p.to_string_lossy(),
+                        if joined.is_empty() {
+                            None
+                        } else {
+                            Some(&joined)
+                        },
+                        Some(&cwd),
+                    )?;
+                    Ok(LaunchOutcome {
+                        pid: None,
+                        note: Some(
+                            "Windows asked for administrator approval for this game.".into(),
+                        ),
+                    })
                 }
                 Err(e) => Err(format!("Could not start {}: {e}", p.display())),
             }
@@ -107,7 +155,11 @@ pub fn open_launcher(platform: Platform) -> Result<(), String> {
 }
 
 pub fn open_folder(path: &Path) -> Result<(), String> {
-    let target = if path.is_dir() { path } else { path.parent().ok_or("no folder")? };
+    let target = if path.is_dir() {
+        path
+    } else {
+        path.parent().ok_or("no folder")?
+    };
     if !target.is_dir() {
         return Err(format!("{} does not exist.", target.display()));
     }
@@ -131,21 +183,38 @@ pub fn reveal_file(path: &Path) -> Result<(), String> {
 
 /// Creates `<Desktop>\<title>.lnk` that runs `stowaway.exe --launch <game_id>`.
 /// Data reaches PowerShell only through environment variables, never through the command text.
-pub fn create_desktop_shortcut(title: &str, game_id: i64, stowaway_exe: &Path) -> Result<PathBuf, String> {
+pub fn create_desktop_shortcut(
+    title: &str,
+    game_id: i64,
+    stowaway_exe: &Path,
+) -> Result<PathBuf, String> {
     let desktop = std::env::var_os("USERPROFILE")
         .map(|u| PathBuf::from(u).join("Desktop"))
         .filter(|d| d.is_dir())
         .ok_or("Could not find the Desktop folder")?;
     let safe: String = title
         .chars()
-        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .map(|c| {
+            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let link = desktop.join(format!("{}.lnk", safe.trim()));
     let script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:SW_LINK);\
         $s.TargetPath=$env:SW_EXE;$s.Arguments=$env:SW_ARGS;$s.WorkingDirectory=Split-Path $env:SW_EXE;\
         $s.IconLocation=$env:SW_EXE+',0';$s.Description=$env:SW_DESC;$s.Save()";
     let out = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ])
         .env("SW_LINK", &link)
         .env("SW_EXE", stowaway_exe)
         .env("SW_ARGS", format!("--launch {game_id}"))
@@ -155,7 +224,10 @@ pub fn create_desktop_shortcut(title: &str, game_id: i64, stowaway_exe: &Path) -
     if out.status.success() && link.exists() {
         Ok(link)
     } else {
-        Err(format!("Shortcut creation failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!(
+            "Shortcut creation failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
     }
 }
 
@@ -164,7 +236,10 @@ pub fn set_run_at_startup(enabled: bool, exe: &Path, minimized: bool) -> Result<
     use winreg::enums::*;
     use winreg::RegKey;
     let k = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags("Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_SET_VALUE)
+        .open_subkey_with_flags(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            KEY_SET_VALUE,
+        )
         .map_err(|e| e.to_string())?;
     if enabled {
         let mut v = format!("\"{}\"", exe.display());
@@ -210,13 +285,20 @@ mod tests {
     #[test]
     fn unavailable_explains_why() {
         let e = launch(&install(Launch::Exe("Z:\\gone\\game\\g.exe".into()), false)).unwrap_err();
-        assert!(e.contains("not connected") || e.contains("no longer"), "{e}");
+        assert!(
+            e.contains("not connected") || e.contains("no longer"),
+            "{e}"
+        );
     }
 
     #[test]
     fn rejects_unsafe_uri_and_missing_exe() {
         assert!(launch(&install(Launch::Uri("cmd://calc".into()), true)).is_err());
-        let e = launch(&install(Launch::Exe("C:\\definitely\\missing.exe".into()), true)).unwrap_err();
+        let e = launch(&install(
+            Launch::Exe("C:\\definitely\\missing.exe".into()),
+            true,
+        ))
+        .unwrap_err();
         assert!(e.contains("does not exist"), "{e}");
     }
 

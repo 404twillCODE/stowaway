@@ -82,6 +82,7 @@ impl Platform {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Platform {
         Platform::ALL
             .into_iter()
@@ -157,7 +158,12 @@ pub struct Discovered {
 }
 
 impl Discovered {
-    pub fn new(platform: Platform, title: impl Into<String>, launch: Launch, source: &'static str) -> Self {
+    pub fn new(
+        platform: Platform,
+        title: impl Into<String>,
+        launch: Launch,
+        source: &'static str,
+    ) -> Self {
         Discovered {
             platform,
             external_id: None,
@@ -197,6 +203,7 @@ impl InstallStatus {
             InstallStatus::Rejected => "rejected",
         }
     }
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "review" => InstallStatus::Review,
@@ -263,7 +270,9 @@ impl Game {
         self.user_cover.as_ref().or(self.cover_path.as_ref())
     }
     pub fn background(&self) -> Option<&PathBuf> {
-        self.user_background.as_ref().or(self.background_path.as_ref())
+        self.user_background
+            .as_ref()
+            .or(self.background_path.as_ref())
     }
     pub fn logo(&self) -> Option<&PathBuf> {
         self.user_logo.as_ref().or(self.logo_path.as_ref())
@@ -273,8 +282,16 @@ impl Game {
             .iter()
             .filter(|i| i.status == InstallStatus::Confirmed)
             .find(|i| i.is_default && i.available)
-            .or_else(|| self.installs.iter().find(|i| i.status == InstallStatus::Confirmed && i.available))
-            .or_else(|| self.installs.iter().find(|i| i.status == InstallStatus::Confirmed))
+            .or_else(|| {
+                self.installs
+                    .iter()
+                    .find(|i| i.status == InstallStatus::Confirmed && i.available)
+            })
+            .or_else(|| {
+                self.installs
+                    .iter()
+                    .find(|i| i.status == InstallStatus::Confirmed)
+            })
     }
     pub fn is_available(&self) -> bool {
         self.installs
@@ -285,7 +302,9 @@ impl Game {
         self.local_playtime_secs + self.imported_playtime_secs
     }
     pub fn size_bytes(&self) -> u64 {
-        self.default_install().and_then(|i| i.size_bytes).unwrap_or(0)
+        self.default_install()
+            .and_then(|i| i.size_bytes)
+            .unwrap_or(0)
     }
     pub fn installed_at(&self) -> Option<i64> {
         self.installs.iter().filter_map(|i| i.installed_at).min()
@@ -342,7 +361,10 @@ mod tests {
 
     #[test]
     fn normalizes_titles() {
-        assert_eq!(normalize_title("The Witcher® 3: Wild Hunt"), "thewitcher3wildhunt");
+        assert_eq!(
+            normalize_title("The Witcher® 3: Wild Hunt"),
+            "thewitcher3wildhunt"
+        );
         assert_eq!(normalize_title("Hades"), normalize_title("HADES™"));
         assert_eq!(normalize_title("Doom Remastered"), "doom");
     }

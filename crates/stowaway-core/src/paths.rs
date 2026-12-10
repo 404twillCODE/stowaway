@@ -48,7 +48,13 @@ impl AppPaths {
     }
 
     pub fn ensure(&self) -> std::io::Result<()> {
-        for d in [&self.root, &self.art, &self.user_art, &self.logs, &self.backups] {
+        for d in [
+            &self.root,
+            &self.art,
+            &self.user_art,
+            &self.logs,
+            &self.backups,
+        ] {
             std::fs::create_dir_all(d)?;
         }
         Ok(())

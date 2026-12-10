@@ -18,7 +18,11 @@ fn clean_rom_title(stem: &str) -> String {
     }
     let t = out.replace('_', " ");
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    if t.is_empty() { stem.to_string() } else { t }
+    if t.is_empty() {
+        stem.to_string()
+    } else {
+        t
+    }
 }
 
 pub fn detect(configs: &[EmulatorConfig]) -> Vec<Discovered> {
@@ -41,7 +45,9 @@ pub fn detect(configs: &[EmulatorConfig]) -> Vec<Discovered> {
         let root = PathBuf::from(&c.rom_dir);
         let mut stack: Vec<(PathBuf, usize)> = vec![(root, 0)];
         while let Some((dir, depth)) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for e in rd.flatten() {
                 let Ok(md) = e.metadata() else { continue };
                 if crate::util::is_reparse(&md) {
@@ -54,12 +60,24 @@ pub fn detect(configs: &[EmulatorConfig]) -> Vec<Discovered> {
                     }
                     continue;
                 }
-                let ext = p.extension().and_then(|x| x.to_str()).map(str::to_lowercase).unwrap_or_default();
+                let ext = p
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .map(str::to_lowercase)
+                    .unwrap_or_default();
                 if !exts.contains(&ext) {
                     continue;
                 }
-                let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                let mut d = Discovered::new(Platform::Emulator, clean_rom_title(&stem), Launch::Exe(exe.clone()), "emulator-rom");
+                let stem = p
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let mut d = Discovered::new(
+                    Platform::Emulator,
+                    clean_rom_title(&stem),
+                    Launch::Exe(exe.clone()),
+                    "emulator-rom",
+                );
                 d.args = c.args.replace("{rom}", &format!("\"{}\"", p.display()));
                 d.external_id = Some(p.to_string_lossy().to_lowercase());
                 d.exe = Some(exe.clone());
@@ -92,7 +110,13 @@ mod tests {
         std::fs::create_dir_all(&roms).unwrap();
         std::fs::write(roms.join("Cool Game (EU).iso"), b"x").unwrap();
         std::fs::write(roms.join("notes.txt"), b"x").unwrap();
-        let cfg = EmulatorConfig { name: "E".into(), exe: emu.display().to_string(), rom_dir: t.path().join("roms").display().to_string(), extensions: "iso, .cue".into(), args: "-batch {rom}".into() };
+        let cfg = EmulatorConfig {
+            name: "E".into(),
+            exe: emu.display().to_string(),
+            rom_dir: t.path().join("roms").display().to_string(),
+            extensions: "iso, .cue".into(),
+            args: "-batch {rom}".into(),
+        };
         let f = detect(&[cfg]);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].title, "Cool Game");

@@ -7,9 +7,34 @@ use winreg::enums::*;
 use winreg::RegKey;
 
 const SKIP_NAME_PARTS: &[&str] = &[
-    "redistributable", "runtime", "driver", "update for", "hotfix", "security update", "sdk", "visual c++",
-    ".net", "framework", "directx", "physx", "openal", "vulkan", "webview", "edge", "chrome", "firefox",
-    "microsoft ", "windows ", "nvidia ", "intel(r)", "realtek", "amd ", "java", "python", "node.js", "git ",
+    "redistributable",
+    "runtime",
+    "driver",
+    "update for",
+    "hotfix",
+    "security update",
+    "sdk",
+    "visual c++",
+    ".net",
+    "framework",
+    "directx",
+    "physx",
+    "openal",
+    "vulkan",
+    "webview",
+    "edge",
+    "chrome",
+    "firefox",
+    "microsoft ",
+    "windows ",
+    "nvidia ",
+    "intel(r)",
+    "realtek",
+    "amd ",
+    "java",
+    "python",
+    "node.js",
+    "git ",
 ];
 
 pub fn detect() -> Vec<Discovered> {
@@ -21,18 +46,30 @@ pub fn detect() -> Vec<Discovered> {
         (HKEY_CURRENT_USER, KEY_READ),
     ] {
         let root = RegKey::predef(hive);
-        let Ok(un) = root.open_subkey_with_flags("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", view) else { continue };
+        let Ok(un) = root.open_subkey_with_flags(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+            view,
+        ) else {
+            continue;
+        };
         for key in un.enum_keys().flatten() {
-            let Ok(k) = un.open_subkey(&key) else { continue };
+            let Ok(k) = un.open_subkey(&key) else {
+                continue;
+            };
             let name: String = k.get_value("DisplayName").unwrap_or_default();
             if name.is_empty() {
                 continue;
             }
             let lname = name.to_lowercase();
-            if key.starts_with("Steam App ") || key.starts_with("Uplay Install ") || lname.contains("epic games launcher") {
+            if key.starts_with("Steam App ")
+                || key.starts_with("Uplay Install ")
+                || lname.contains("epic games launcher")
+            {
                 continue; // managed by their own platform detectors
             }
-            if k.get_value::<u32, _>("SystemComponent").unwrap_or(0) == 1 || k.get_value::<String, _>("ParentKeyName").is_ok() {
+            if k.get_value::<u32, _>("SystemComponent").unwrap_or(0) == 1
+                || k.get_value::<String, _>("ParentKeyName").is_ok()
+            {
                 continue;
             }
             if SKIP_NAME_PARTS.iter().any(|s| lname.contains(s)) {
@@ -58,7 +95,9 @@ pub fn detect() -> Vec<Discovered> {
             if classify::is_blocked_path(&dir) || !seen.insert(crate::db::dir_key(&dir)) {
                 continue;
             }
-            let Some(v) = classify::classify_dir(&dir) else { continue };
+            let Some(v) = classify::classify_dir(&dir) else {
+                continue;
+            };
             let publisher: String = k.get_value("Publisher").unwrap_or_default();
             let mut score = v.score;
             if score > 0.0 && classify::publisher_is_game_company(&publisher) {
@@ -68,7 +107,12 @@ pub fn detect() -> Vec<Discovered> {
                 continue;
             }
             let Some(exe) = v.exe.clone() else { continue };
-            let mut d = Discovered::new(Platform::Standalone, name, Launch::Exe(exe.clone()), "installed-programs");
+            let mut d = Discovered::new(
+                Platform::Standalone,
+                name,
+                Launch::Exe(exe.clone()),
+                "installed-programs",
+            );
             d.exe = Some(exe);
             d.install_dir = Some(dir);
             d.confidence = score.min(1.0);

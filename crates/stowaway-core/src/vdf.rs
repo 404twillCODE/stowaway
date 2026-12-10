@@ -71,7 +71,9 @@ impl<'a> Lexer<'a> {
             }
             break;
         }
-        let Some(&c) = self.s.get(self.i) else { return Ok(Tok::Eof) };
+        let Some(&c) = self.s.get(self.i) else {
+            return Ok(Tok::Eof);
+        };
         match c {
             b'{' => {
                 self.i += 1;
@@ -112,10 +114,15 @@ impl<'a> Lexer<'a> {
             _ => {
                 // unquoted token
                 let start = self.i;
-                while self.i < self.s.len() && !self.s[self.i].is_ascii_whitespace() && !matches!(self.s[self.i], b'{' | b'}' | b'"') {
+                while self.i < self.s.len()
+                    && !self.s[self.i].is_ascii_whitespace()
+                    && !matches!(self.s[self.i], b'{' | b'}' | b'"')
+                {
                     self.i += 1;
                 }
-                Ok(Tok::Str(String::from_utf8_lossy(&self.s[start..self.i]).into_owned()))
+                Ok(Tok::Str(
+                    String::from_utf8_lossy(&self.s[start..self.i]).into_owned(),
+                ))
             }
         }
     }
@@ -123,7 +130,10 @@ impl<'a> Lexer<'a> {
 
 /// Parses a document. The result is an `Obj` of the top-level key/values.
 pub fn parse(text: &str) -> Result<Value, String> {
-    let mut lx = Lexer { s: text.as_bytes(), i: 0 };
+    let mut lx = Lexer {
+        s: text.as_bytes(),
+        i: 0,
+    };
     let v = parse_obj(&mut lx, 0, true)?;
     Ok(Value::Obj(v))
 }
@@ -136,10 +146,18 @@ fn parse_obj(lx: &mut Lexer, depth: usize, top: bool) -> Result<Vec<(String, Val
     loop {
         match lx.next()? {
             Tok::Eof => {
-                return if top { Ok(items) } else { Err("unexpected end of file".into()) };
+                return if top {
+                    Ok(items)
+                } else {
+                    Err("unexpected end of file".into())
+                };
             }
             Tok::Close => {
-                return if top { Err("unbalanced '}'".into()) } else { Ok(items) };
+                return if top {
+                    Err("unbalanced '}'".into())
+                } else {
+                    Ok(items)
+                };
             }
             Tok::Open => return Err("unexpected '{'".into()),
             Tok::Str(key) => match lx.next()? {
@@ -170,7 +188,10 @@ mod tests {
     #[test]
     fn windows_paths_unescape() {
         let v = parse("\"a\" { \"path\" \"D:\\\\SteamLibrary\" }").unwrap();
-        assert_eq!(v.path(&["a"]).unwrap().str_of("path"), Some("D:\\SteamLibrary"));
+        assert_eq!(
+            v.path(&["a"]).unwrap().str_of("path"),
+            Some("D:\\SteamLibrary")
+        );
     }
 
     #[test]

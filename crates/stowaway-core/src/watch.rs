@@ -38,7 +38,10 @@ pub fn watch_targets(extra: &[PathBuf]) -> Vec<(PathBuf, RecursiveMode)> {
     if epic.is_dir() {
         v.push((epic, RecursiveMode::NonRecursive));
     }
-    let drives: Vec<PathBuf> = crate::util::scannable_drives().into_iter().map(|d| d.root).collect();
+    let drives: Vec<PathBuf> = crate::util::scannable_drives()
+        .into_iter()
+        .map(|d| d.root)
+        .collect();
     for lib in crate::detect::find_steam_libraries(&drives) {
         let apps = lib.join("steamapps");
         if apps.is_dir() {
@@ -46,7 +49,14 @@ pub fn watch_targets(extra: &[PathBuf]) -> Vec<(PathBuf, RecursiveMode)> {
         }
     }
     for d in &drives {
-        for f in ["XboxGames", "Games", "GOG Games", "Epic Games", "Riot Games", "Program Files\\EA Games"] {
+        for f in [
+            "XboxGames",
+            "Games",
+            "GOG Games",
+            "Epic Games",
+            "Riot Games",
+            "Program Files\\EA Games",
+        ] {
             let p = d.join(f);
             if p.is_dir() {
                 v.push((p, RecursiveMode::NonRecursive));
@@ -62,7 +72,10 @@ pub fn watch_targets(extra: &[PathBuf]) -> Vec<(PathBuf, RecursiveMode)> {
 }
 
 /// Starts monitoring; `on_signal` is invoked from a background thread (debounced).
-pub fn start(extra: Vec<PathBuf>, on_signal: impl Fn(WatchSignal) + Send + Sync + 'static) -> Watcher_ {
+pub fn start(
+    extra: Vec<PathBuf>,
+    on_signal: impl Fn(WatchSignal) + Send + Sync + 'static,
+) -> Watcher_ {
     let stop = Arc::new(AtomicBool::new(false));
     let on_signal = Arc::new(on_signal);
     let pending = Arc::new(parking_lot::Mutex::new(None::<Instant>));
@@ -107,7 +120,7 @@ pub fn start(extra: Vec<PathBuf>, on_signal: impl Fn(WatchSignal) + Send + Sync 
                 if fire {
                     cb(WatchSignal::LibraryChanged);
                 }
-                if ticks % 4 == 0 {
+                if ticks.is_multiple_of(4) {
                     let m = drive_mask();
                     if m != last_mask {
                         last_mask = m;
@@ -117,5 +130,8 @@ pub fn start(extra: Vec<PathBuf>, on_signal: impl Fn(WatchSignal) + Send + Sync 
             }
         })
         .ok();
-    Watcher_ { stop, _watcher: watcher }
+    Watcher_ {
+        stop,
+        _watcher: watcher,
+    }
 }

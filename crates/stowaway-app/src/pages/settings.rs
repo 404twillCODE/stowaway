@@ -1,0 +1,574 @@
+//! Settings, backups, and library import/export.
+
+use super::common::*;
+use crate::app::{Action, App, Dialog};
+use crate::backend::ToastKind;
+use crate::icons::Icon;
+use crate::theme::{self, p};
+use crate::widgets as w;
+use eframe::egui::{self, vec2, Ui};
+use serde_json::json;
+use stowaway_core::config::{ScanSpeed, Theme};
+use stowaway_core::model::*;
+use stowaway_core::util::human_bytes;
+
+const TABS: [&str; 6] = [
+    "Appearance",
+    "General",
+    "Scanning",
+    "Artwork",
+    "Data",
+    "About",
+];
+
+pub fn ui(app: &mut App, ui: &mut Ui) {
+    let pal = p();
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 28,
+            right: 28,
+            top: 8,
+            bottom: 0,
+        })
+        .show(ui, |ui| {
+            page_header(ui, "Settings", "");
+            ui.horizontal(|ui| {
+                for (i, t) in TABS.iter().enumerate() {
+                    if w::chip(ui, t, app.ui.settings_tab == i).clicked() {
+                        app.ui.settings_tab = i;
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        });
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    left: 28,
+                    right: 28,
+                    top: 0,
+                    bottom: 28,
+                })
+                .show(ui, |ui| {
+                    ui.set_max_width(860.0);
+                    let before = app.settings.read().clone();
+                    let tab = app.ui.settings_tab;
+                    match tab {
+                        0 => appearance(app, ui),
+                        1 => general(app, ui),
+                        2 => scanning(app, ui),
+                        3 => artwork(app, ui),
+                        4 => data(app, ui),
+                        _ => about(app, ui),
+                    }
+                    let after = app.settings.read().clone();
+                    if serde_json::to_string(&before).ok() != serde_json::to_string(&after).ok() {
+                        if before.start_with_windows != after.start_with_windows
+                            || before.start_minimized != after.start_minimized
+                        {
+                            app.actions.push(Action::ApplyStartup);
+                        }
+                        app.actions.push(Action::SaveSettings);
+                    }
+                    let _ = pal;
+                });
+        });
+}
+
+fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    w::card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        w::section_title(ui, title);
+        add(ui);
+    });
+    ui.add_space(14.0);
+}
+
+fn appearance(app: &mut App, ui: &mut Ui) {
+    let pal = p();
+    let settings = app.settings.clone();
+    group(ui, "Theme", |ui| {
+        let mut s = settings.write();
+        ui.horizontal(|ui| {
+            if w::chip(ui, "Dark", s.theme == Theme::Dark).clicked() {
+                s.theme = Theme::Dark;
+            }
+            if w::chip(ui, "Light", s.theme == Theme::Light).clicked() {
+                s.theme = Theme::Light;
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(w::dim("Accent colour"));
+        ui.horizontal(|ui| {
+            for (i, (name, c)) in theme::ACCENTS.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), egui::Sense::click());
+                ui.painter().circle_filled(r.center(), 13.0, *c);
+                if s.accent == i {
+                    ui.painter()
+                        .circle_stroke(r.center(), 16.5, egui::Stroke::new(2.0, pal.text));
+                }
+                if resp.on_hover_text(*name).clicked() {
+                    s.accent = i;
+                }
+            }
+        });
+    });
+    group(ui, "Interface", |ui| {
+        let mut s = settings.write();
+        w::setting_row(ui, "Reduce motion", "Turns off page transitions, hover lifts, the startup animation and pulsing indicators.", |ui| {
+            w::toggle(ui, &mut s.reduce_motion);
+        });
+        w::setting_row(
+            ui,
+            "Interface scale",
+            "Makes everything larger or smaller. Useful on 4K and ultrawide displays.",
+            |ui| {
+                let mut v = s.ui_scale;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut v, 0.8..=1.6)
+                            .step_by(0.05)
+                            .fixed_decimals(2),
+                    )
+                    .drag_stopped()
+                    || ui.input(|i| i.pointer.any_released()) && (v - s.ui_scale).abs() > 0.001
+                {
+                    s.ui_scale = v;
+                }
+            },
+        );
+        w::setting_row(ui, "Card size", "Poster size in the grid view.", |ui| {
+            ui.add(
+                egui::Slider::new(&mut s.card_size, 0.7..=1.5)
+                    .step_by(0.05)
+                    .fixed_decimals(2),
+            );
+        });
+    });
+}
+
+fn general(app: &mut App, ui: &mut Ui) {
+    let settings = app.settings.clone();
+    group(ui, "Startup and window", |ui| {
+        let mut s = settings.write();
+        w::setting_row(
+            ui,
+            "Start with Windows",
+            "Adds Stowaway to your Windows startup apps (current user only).",
+            |ui| {
+                w::toggle(ui, &mut s.start_with_windows);
+            },
+        );
+        w::setting_row(
+            ui,
+            "Start minimised to tray",
+            "Only applies when closing to the tray is on.",
+            |ui| {
+                w::toggle(ui, &mut s.start_minimized);
+            },
+        );
+        w::setting_row(
+            ui,
+            "Close button hides to tray",
+            "Keeps the library, watcher and playtime tracking running in the background.",
+            |ui| {
+                w::toggle(ui, &mut s.close_to_tray);
+            },
+        );
+        w::setting_row(
+            ui,
+            "Hide when a game starts",
+            "Gets Stowaway out of the way while you play.",
+            |ui| {
+                w::toggle(ui, &mut s.minimize_on_launch);
+            },
+        );
+    });
+    group(ui, "Discord", |ui| {
+        let mut s = settings.write();
+        w::setting_row(ui, "Show what I am playing", "Rich Presence over Discord's local connection. Needs your own Discord application ID; nothing else is sent.", |ui| {
+            w::toggle(ui, &mut s.discord_enabled);
+        });
+        if s.discord_enabled {
+            ui.add(
+                egui::TextEdit::singleline(&mut s.discord_client_id)
+                    .hint_text("Discord application ID")
+                    .desired_width(300.0),
+            );
+        }
+    });
+    group(ui, "Updates", |ui| {
+        {
+            let mut s = settings.write();
+            w::setting_row(ui, "Check for updates", "Asks GitHub for the latest release when you press the button below. Nothing is downloaded or installed automatically.", |ui| {
+                w::toggle(ui, &mut s.check_updates);
+            });
+        }
+        if w::ghost_button(ui, "Check now", Some(Icon::Refresh)).clicked() {
+            app.actions.push(Action::CheckUpdates);
+        }
+        if let Some(m) = &app.ui.update_msg {
+            ui.label(w::dim(m.clone()));
+        }
+    });
+}
+
+fn scanning(app: &mut App, ui: &mut Ui) {
+    let settings = app.settings.clone();
+    group(ui, "Detection", |ui| {
+        let mut s = settings.write();
+        w::setting_row(
+            ui,
+            "Scan when Stowaway starts",
+            "A quick scan runs a moment after launch.",
+            |ui| {
+                w::toggle(ui, &mut s.auto_scan_on_start);
+            },
+        );
+        w::setting_row(ui, "Watch for changes", "Detects new installs and drives being plugged in or removed, with a low-impact file watcher.", |ui| {
+            w::toggle(ui, &mut s.watch_filesystem);
+        });
+        w::setting_row(
+            ui,
+            "Pause scans while a game runs",
+            "Keeps disk activity away from your game.",
+            |ui| {
+                w::toggle(ui, &mut s.pause_scans_while_playing);
+            },
+        );
+        w::setting_row(
+            ui,
+            "Deep scan speed",
+            "Lower speeds are gentler on spinning disks.",
+            |ui| {
+                for (sp, l) in [
+                    (ScanSpeed::Low, "Gentle"),
+                    (ScanSpeed::Normal, "Normal"),
+                    (ScanSpeed::High, "Fast"),
+                ] {
+                    if w::chip(ui, l, s.scan_speed == sp).clicked() {
+                        s.scan_speed = sp;
+                    }
+                }
+            },
+        );
+    });
+    group(ui, "Platforms", |ui| {
+        let mut s = settings.write();
+        ui.label(w::dim(
+            "Turn off the launchers you do not use so they are skipped.",
+        ));
+        ui.horizontal_wrapped(|ui| {
+            for pl in Platform::ALL {
+                if pl == Platform::Standalone || pl == Platform::Manual {
+                    continue;
+                }
+                let on = !s.disabled_platforms.iter().any(|d| d == pl.as_str());
+                if w::chip(ui, pl.label(), on).clicked() {
+                    if on {
+                        s.disabled_platforms.push(pl.as_str().to_string());
+                    } else {
+                        s.disabled_platforms.retain(|d| d != pl.as_str());
+                    }
+                }
+            }
+        });
+    });
+    let _ = app;
+}
+
+fn artwork(app: &mut App, ui: &mut Ui) {
+    let settings = app.settings.clone();
+    group(ui, "Online lookup", |ui| {
+        let mut s = settings.write();
+        w::setting_row(ui, "Fetch artwork and details", "Uses Steam's public store data for matching titles. Titles are sent to Steam only; no account, device or personal information is.", |ui| {
+            w::toggle(ui, &mut s.online_metadata);
+        });
+        ui.label(w::dim("SteamGridDB API key (optional, your own)"));
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut s.steamgriddb_key)
+                    .password(!app.ui.key_visible)
+                    .desired_width(320.0),
+            );
+            if w::icon_button(ui, Icon::Eye, "Show or hide the key", app.ui.key_visible).clicked() {
+                app.ui.key_visible = !app.ui.key_visible;
+            }
+        });
+        ui.label(egui::RichText::new("Get a free key at steamgriddb.com/profile/preferences/api. It is stored only in your local database.").size(11.5).color(p().faint));
+    });
+    group(ui, "Cache", |ui| {
+        let now = ui.input(|i| i.time);
+        if app.ui.art_cache_bytes.is_none() || now - app.ui.last_art_size_check > 30.0 {
+            app.ui.art_cache_bytes = Some(
+                stowaway_core::util::dir_size(&app.paths.art, std::time::Duration::from_secs(2))
+                    .unwrap_or(0),
+            );
+            app.ui.last_art_size_check = now;
+        }
+        ui.label(w::dim(format!("Downloaded artwork uses {}. Your own uploaded images are kept separately and are never cleared.", human_bytes(app.ui.art_cache_bytes.unwrap_or(0)))));
+        ui.add_space(6.0);
+        if w::ghost_button(ui, "Clear artwork cache", Some(Icon::Trash)).clicked() {
+            app.actions.push(Action::ClearArtCache);
+        }
+    });
+}
+
+fn data(app: &mut App, ui: &mut Ui) {
+    let settings = app.settings.clone();
+    group(ui, "Backups", |ui| {
+        {
+            let mut s = settings.write();
+            w::setting_row(
+                ui,
+                "Automatic backups",
+                "A daily snapshot of your library database.",
+                |ui| {
+                    w::toggle(ui, &mut s.auto_backup);
+                },
+            );
+            w::setting_row(ui, "Backups to keep", "Older ones are removed.", |ui| {
+                ui.add(egui::Slider::new(&mut s.backups_to_keep, 1..=30));
+            });
+        }
+        ui.horizontal(|ui| {
+            if w::accent_button(ui, "Back up now", Some(Icon::Check), true).clicked() {
+                app.actions.push(Action::BackupNow);
+            }
+            if w::ghost_button(ui, "Open backup folder", Some(Icon::Folder)).clicked() {
+                app.actions
+                    .push(Action::OpenFolder(app.paths.backups.clone()));
+            }
+        });
+        if app.ui.backups.is_empty() {
+            let mut v: Vec<(String, std::path::PathBuf, u64)> =
+                std::fs::read_dir(&app.paths.backups)
+                    .map(|rd| {
+                        rd.flatten()
+                            .filter(|e| e.path().extension().is_some_and(|x| x == "db"))
+                            .map(|e| {
+                                (
+                                    e.file_name().to_string_lossy().to_string(),
+                                    e.path(),
+                                    e.metadata().map(|m| m.len()).unwrap_or(0),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            v.sort_by(|a, b| b.0.cmp(&a.0));
+            app.ui.backups = v;
+        }
+        ui.add_space(6.0);
+        for (name, path, size) in app.ui.backups.clone().into_iter().take(8) {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&name).size(13.0));
+                ui.label(w::dim(human_bytes(size)));
+                if w::ghost_button(ui, "Restore", Some(Icon::Refresh)).clicked() {
+                    app.dialog = Dialog::ConfirmRestore(path.clone());
+                }
+            });
+        }
+    });
+    group(ui, "Import and export", |ui| {
+        ui.label(w::dim("Export your favorites, hidden games, custom titles, tags, collections and settings as a JSON file. Importing matches games by title and platform and never deletes anything. The file contains no API keys."));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if w::ghost_button(ui, "Export library data", Some(Icon::Folder)).clicked() {
+                app.actions.push(Action::ExportLibrary);
+            }
+            if w::ghost_button(ui, "Import library data", Some(Icon::Folder)).clicked() {
+                app.actions.push(Action::ImportLibrary);
+            }
+        });
+    });
+    group(ui, "Storage", |ui| {
+        ui.label(w::dim(format!("Data folder: {}", app.paths.root.display())));
+        if w::ghost_button(ui, "Open data folder", Some(Icon::Folder)).clicked() {
+            app.actions.push(Action::OpenFolder(app.paths.root.clone()));
+        }
+        ui.label(egui::RichText::new("Portable mode: create a file named portable.flag next to stowaway.exe and the data folder moves beside it.").size(11.5).color(p().faint));
+    });
+}
+
+fn about(app: &mut App, ui: &mut Ui) {
+    group(ui, "Stowaway", |ui| {
+        ui.label(
+            egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                .font(theme::heading(18.0)),
+        );
+        ui.label(w::dim(
+            "A universal game launcher for Windows. MIT licensed.",
+        ));
+        ui.add_space(6.0);
+        ui.label(w::dim("Stowaway never deletes or modifies game files, bypasses DRM, or launches games any way other than their own launcher or executable."));
+        ui.add_space(6.0);
+        if w::ghost_button(ui, "Open project page", Some(Icon::Chevron)).clicked() {
+            let _ = stowaway_core::launch::shell_open(
+                "https://github.com/404twillCODE/stowaway",
+                None,
+                None,
+            );
+        }
+    });
+    group(ui, "Keyboard shortcuts", |ui| {
+        for (k, d) in [
+            ("Ctrl+K / Ctrl+F", "Search"),
+            (
+                "Ctrl+1 … 6",
+                "Home, Library, Platforms, Discovery, Statistics, Settings",
+            ),
+            ("Ctrl+Shift+S", "Quick scan"),
+            ("F10", "Big Picture mode"),
+            ("F11", "Fullscreen"),
+            ("Esc", "Clear search / go back"),
+        ] {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(k).monospace().color(p().accent));
+                ui.label(w::dim(d));
+            });
+        }
+    });
+    let _ = app;
+}
+
+// ------------------------------------------------------------ import / export
+
+pub fn export_library(app: &mut App) {
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name("stowaway-library.json")
+        .add_filter("JSON", &["json"])
+        .save_file()
+    else {
+        return;
+    };
+    let colls: std::collections::HashMap<i64, String> = app.collections.iter().cloned().collect();
+    let games: Vec<_> = app
+        .games
+        .iter()
+        .map(|g| {
+            json!({
+                "title": g.title,
+                "key": normalize_title(&g.title),
+                "platforms": g.platforms().iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+                "user_title": g.user_title,
+                "favorite": g.favorite,
+                "hidden": g.hidden,
+                "tags": g.tags,
+                "collections": g.collections.iter().filter_map(|c| colls.get(c)).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let mut settings = serde_json::to_value(&*app.settings.read()).unwrap_or_default();
+    if let Some(o) = settings.as_object_mut() {
+        o.remove("steamgriddb_key");
+        o.remove("discord_client_id");
+    }
+    let doc = json!({ "format": "stowaway-library", "version": 1, "exported": now_ts(), "settings": settings, "games": games });
+    match std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&doc).unwrap_or_default(),
+    ) {
+        Ok(()) => app.toast(
+            format!("Exported {} games.", app.games.len()),
+            ToastKind::Success,
+        ),
+        Err(e) => app.toast(format!("Could not write the file: {e}"), ToastKind::Error),
+    }
+}
+
+pub fn import_library(app: &mut App) {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("JSON", &["json"])
+        .pick_file()
+    else {
+        return;
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => return app.toast(format!("Could not read the file: {e}"), ToastKind::Error),
+    };
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return app.toast("That file is not valid JSON.", ToastKind::Error);
+    };
+    if doc.get("format").and_then(|v| v.as_str()) != Some("stowaway-library") {
+        return app.toast("That is not a Stowaway export.", ToastKind::Error);
+    }
+    let mut coll_ids: std::collections::HashMap<String, i64> = app
+        .collections
+        .iter()
+        .map(|(i, n)| (n.clone(), *i))
+        .collect();
+    let by_key: std::collections::HashMap<String, i64> = app
+        .games
+        .iter()
+        .map(|g| (normalize_title(&g.title), g.id))
+        .collect();
+    let mut matched = 0;
+    for g in doc
+        .get("games")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
+        let key = g.get("key").and_then(|v| v.as_str()).unwrap_or_default();
+        let Some(&id) = by_key.get(key) else { continue };
+        matched += 1;
+        if g.get("favorite").and_then(|v| v.as_bool()) == Some(true) {
+            let _ = app.db.set_favorite(id, true);
+        }
+        if g.get("hidden").and_then(|v| v.as_bool()) == Some(true) {
+            let _ = app.db.set_hidden(id, true);
+        }
+        if let Some(t) = g.get("user_title").and_then(|v| v.as_str()) {
+            let _ = app.db.rename(id, Some(t));
+        }
+        for t in g
+            .get("tags")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+        {
+            let _ = app.db.add_tag(id, t);
+        }
+        for c in g
+            .get("collections")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+        {
+            let cid = match coll_ids.get(c) {
+                Some(i) => *i,
+                None => match app.db.create_collection(c) {
+                    Ok(i) => {
+                        coll_ids.insert(c.to_string(), i);
+                        i
+                    }
+                    Err(_) => continue,
+                },
+            };
+            let _ = app.db.set_in_collection(cid, id, true);
+        }
+    }
+    if let Some(s) = doc.get("settings") {
+        if let Ok(mut imported) =
+            serde_json::from_value::<stowaway_core::config::Settings>(s.clone())
+        {
+            let cur = app.settings.read().clone();
+            imported.steamgriddb_key = cur.steamgriddb_key;
+            imported.discord_client_id = cur.discord_client_id;
+            imported.first_run_done = true;
+            *app.settings.write() = imported;
+            app.actions.push(Action::SaveSettings);
+        }
+    }
+    app.reload();
+    app.toast(
+        format!("Imported data for {matched} games."),
+        ToastKind::Success,
+    );
+}

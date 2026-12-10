@@ -106,7 +106,10 @@ fn p2s(p: &Path) -> String {
 }
 
 pub fn dir_key(p: &Path) -> String {
-    p2s(p).replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    p2s(p)
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn opt_path(s: Option<String>) -> Option<PathBuf> {
@@ -135,7 +138,10 @@ impl Db {
 
     fn try_open(path: &Path) -> Result<Db> {
         let conn = Connection::open(path)?;
-        let mut db = Db { conn, path: Some(path.to_path_buf()) };
+        let mut db = Db {
+            conn,
+            path: Some(path.to_path_buf()),
+        };
         db.configure()?;
         let ok: String = db.conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         if ok != "ok" {
@@ -162,7 +168,9 @@ impl Db {
     }
 
     fn migrate(&mut self) -> Result<()> {
-        let v: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let v: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v > SCHEMA_VERSION {
             return Err(Error::Other(format!(
                 "database schema {v} is newer than this build supports ({SCHEMA_VERSION})"
@@ -188,21 +196,30 @@ impl Db {
     pub fn upsert_discovered(&mut self, d: &Discovered) -> Result<(i64, i64, bool)> {
         let now = now_ts();
         let tx = self.conn.transaction()?;
-        let clean_dir: Option<PathBuf> = d.install_dir.as_deref().map(|p| {
-            PathBuf::from(p2s(p).replace('/', "\\").trim_end_matches('\\').to_string())
-        });
+        let clean_dir: Option<PathBuf> = d
+            .install_dir
+            .as_deref()
+            .map(|p| PathBuf::from(p2s(p).replace('/', "\\").trim_end_matches('\\').to_string()));
         let dkey = clean_dir.as_deref().map(dir_key);
         let exe_s = d.exe.as_deref().map(p2s);
 
         // 1. same platform id  2. same directory  3. same exe
         let mut existing: Option<(i64, i64, String, String, f32)> = None;
-        let q = |sql: &str, a: &[&dyn rusqlite::ToSql]| -> rusqlite::Result<Option<(i64, i64, String, String, f32)>> {
-            tx.query_row(sql, a, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
-                .optional()
+        #[allow(clippy::type_complexity)]
+        let q = |sql: &str,
+                 a: &[&dyn rusqlite::ToSql]|
+         -> rusqlite::Result<Option<(i64, i64, String, String, f32)>> {
+            tx.query_row(sql, a, |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .optional()
         };
         let base = "SELECT id, game_id, platform, status, confidence FROM installs";
         if let Some(ext) = &d.external_id {
-            existing = q(&format!("{base} WHERE platform=?1 AND external_id=?2"), &[&d.platform.as_str(), ext])?;
+            existing = q(
+                &format!("{base} WHERE platform=?1 AND external_id=?2"),
+                &[&d.platform.as_str(), ext],
+            )?;
         }
         if existing.is_none() {
             if let Some(k) = &dkey {
@@ -247,8 +264,16 @@ impl Db {
                     steam_appid=COALESCE(steam_appid, ?9)
                  WHERE id=?10",
                 params![
-                    clean_dir.as_deref().map(p2s), dkey, exe_s, d.size_bytes.map(|s| s as i64),
-                    d.installed_at, conf, status.as_str(), now, d.steam_appid, install_id
+                    clean_dir.as_deref().map(p2s),
+                    dkey,
+                    exe_s,
+                    d.size_bytes.map(|s| s as i64),
+                    d.installed_at,
+                    conf,
+                    status.as_str(),
+                    now,
+                    d.steam_appid,
+                    install_id
                 ],
             )?;
             if let Some(secs) = d.imported_playtime_secs {
@@ -269,9 +294,15 @@ impl Db {
 
         // New install: find or create the game by normalised title.
         let key = normalize_title(&d.title);
-        let key = if key.is_empty() { d.title.to_lowercase() } else { key };
+        let key = if key.is_empty() {
+            d.title.to_lowercase()
+        } else {
+            key
+        };
         let game_id: i64 = match tx
-            .query_row("SELECT id FROM games WHERE key=?1", params![key], |r| r.get(0))
+            .query_row("SELECT id FROM games WHERE key=?1", params![key], |r| {
+                r.get(0)
+            })
             .optional()?
         {
             Some(id) => id,
@@ -291,9 +322,16 @@ impl Db {
             tx.execute(
                 "UPDATE games SET imported_playtime_secs=MAX(imported_playtime_secs, ?1),
                     last_played=MAX(COALESCE(last_played,0), COALESCE(?2,0)) WHERE id=?3",
-                params![d.imported_playtime_secs.unwrap_or(0), d.last_played, game_id],
+                params![
+                    d.imported_playtime_secs.unwrap_or(0),
+                    d.last_played,
+                    game_id
+                ],
             )?;
-            tx.execute("UPDATE games SET last_played=NULL WHERE id=?1 AND last_played=0", params![game_id])?;
+            tx.execute(
+                "UPDATE games SET last_played=NULL WHERE id=?1 AND last_played=0",
+                params![game_id],
+            )?;
         }
         let has_default: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM installs WHERE game_id=?1 AND is_default=1)",
@@ -337,7 +375,11 @@ impl Db {
                     developer: r.get(6)?,
                     publisher: r.get(7)?,
                     release_date: r.get(8)?,
-                    genres: genres.split('|').filter(|s| !s.is_empty()).map(String::from).collect(),
+                    genres: genres
+                        .split('|')
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect(),
                     metadata_source: r.get(10)?,
                     local_playtime_secs: r.get(11)?,
                     imported_playtime_secs: r.get(12)?,
@@ -392,14 +434,18 @@ impl Db {
                 games[ix].installs.push(i);
             }
         }
-        let mut st = self.conn.prepare("SELECT game_id, tag FROM tags ORDER BY tag")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT game_id, tag FROM tags ORDER BY tag")?;
         for row in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
             let (g, t) = row?;
             if let Some(&ix) = index.get(&g) {
                 games[ix].tags.push(t);
             }
         }
-        let mut st = self.conn.prepare("SELECT game_id, collection_id FROM collection_games")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT game_id, collection_id FROM collection_games")?;
         for row in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
             let (g, c) = row?;
             if let Some(&ix) = index.get(&g) {
@@ -414,16 +460,21 @@ impl Db {
     // ---------------------------------------------------------------- edits
 
     pub fn set_favorite(&self, game: i64, v: bool) -> Result<()> {
-        self.conn.execute("UPDATE games SET favorite=?1 WHERE id=?2", params![v, game])?;
+        self.conn
+            .execute("UPDATE games SET favorite=?1 WHERE id=?2", params![v, game])?;
         Ok(())
     }
     pub fn set_hidden(&self, game: i64, v: bool) -> Result<()> {
-        self.conn.execute("UPDATE games SET hidden=?1 WHERE id=?2", params![v, game])?;
+        self.conn
+            .execute("UPDATE games SET hidden=?1 WHERE id=?2", params![v, game])?;
         Ok(())
     }
     pub fn rename(&self, game: i64, title: Option<&str>) -> Result<()> {
         let t = title.map(str::trim).filter(|t| !t.is_empty());
-        self.conn.execute("UPDATE games SET user_title=?1 WHERE id=?2", params![t, game])?;
+        self.conn.execute(
+            "UPDATE games SET user_title=?1 WHERE id=?2",
+            params![t, game],
+        )?;
         Ok(())
     }
     /// Removes the library entry only. Never touches files on disk.
@@ -437,27 +488,43 @@ impl Db {
             |r| r.get(0),
         )?;
         if manual_only {
-            self.conn.execute("DELETE FROM games WHERE id=?1", params![game])?;
+            self.conn
+                .execute("DELETE FROM games WHERE id=?1", params![game])?;
         } else {
-            self.conn.execute("UPDATE installs SET status='rejected' WHERE game_id=?1", params![game])?;
+            self.conn.execute(
+                "UPDATE installs SET status='rejected' WHERE game_id=?1",
+                params![game],
+            )?;
         }
         Ok(())
     }
     pub fn restore_game(&self, game: i64) -> Result<()> {
-        self.conn
-            .execute("UPDATE installs SET status='confirmed' WHERE game_id=?1 AND status='rejected'", params![game])?;
+        self.conn.execute(
+            "UPDATE installs SET status='confirmed' WHERE game_id=?1 AND status='rejected'",
+            params![game],
+        )?;
         Ok(())
     }
     pub fn set_install_status(&self, install: i64, status: InstallStatus) -> Result<()> {
-        self.conn
-            .execute("UPDATE installs SET status=?1 WHERE id=?2", params![status.as_str(), install])?;
+        self.conn.execute(
+            "UPDATE installs SET status=?1 WHERE id=?2",
+            params![status.as_str(), install],
+        )?;
         Ok(())
     }
     pub fn set_default_install(&self, game: i64, install: i64) -> Result<()> {
-        self.conn.execute("UPDATE installs SET is_default=(id=?1) WHERE game_id=?2", params![install, game])?;
+        self.conn.execute(
+            "UPDATE installs SET is_default=(id=?1) WHERE game_id=?2",
+            params![install, game],
+        )?;
         Ok(())
     }
-    pub fn set_launch_options(&self, install: i64, args: &str, working_dir: Option<&Path>) -> Result<()> {
+    pub fn set_launch_options(
+        &self,
+        install: i64,
+        args: &str,
+        working_dir: Option<&Path>,
+    ) -> Result<()> {
         self.conn.execute(
             "UPDATE installs SET launch_args=?1, working_dir=?2 WHERE id=?3",
             params![args, working_dir.map(p2s), install],
@@ -470,8 +537,10 @@ impl Db {
             ArtSlot::Background => "user_background",
             ArtSlot::Logo => "user_logo",
         };
-        self.conn
-            .execute(&format!("UPDATE games SET {col}=?1 WHERE id=?2"), params![path.map(p2s), game])?;
+        self.conn.execute(
+            &format!("UPDATE games SET {col}=?1 WHERE id=?2"),
+            params![path.map(p2s), game],
+        )?;
         Ok(())
     }
     pub fn set_provider_art(&self, game: i64, slot: ArtSlot, path: &Path) -> Result<()> {
@@ -480,8 +549,10 @@ impl Db {
             ArtSlot::Background => "background_path",
             ArtSlot::Logo => "logo_path",
         };
-        self.conn
-            .execute(&format!("UPDATE games SET {col}=?1 WHERE id=?2"), params![p2s(path), game])?;
+        self.conn.execute(
+            &format!("UPDATE games SET {col}=?1 WHERE id=?2"),
+            params![p2s(path), game],
+        )?;
         Ok(())
     }
     pub fn set_metadata(&self, game: i64, m: &MetadataUpdate) -> Result<()> {
@@ -498,20 +569,35 @@ impl Db {
         Ok(())
     }
     /// Current provider art paths `(cover, background, logo)` for a game.
-    pub fn game_art(&self, game: i64) -> Result<(Option<PathBuf>, Option<PathBuf>, Option<PathBuf>)> {
+    pub fn game_art(
+        &self,
+        game: i64,
+    ) -> Result<(Option<PathBuf>, Option<PathBuf>, Option<PathBuf>)> {
         Ok(self.conn.query_row(
             "SELECT cover_path, background_path, logo_path FROM games WHERE id=?1",
             params![game],
-            |r| Ok((opt_path(r.get(0)?), opt_path(r.get(1)?), opt_path(r.get(2)?))),
+            |r| {
+                Ok((
+                    opt_path(r.get(0)?),
+                    opt_path(r.get(1)?),
+                    opt_path(r.get(2)?),
+                ))
+            },
         )?)
     }
 
     pub fn mark_meta_checked(&self, game: i64) -> Result<()> {
-        self.conn.execute("UPDATE games SET meta_checked_at=?1 WHERE id=?2", params![now_ts(), game])?;
+        self.conn.execute(
+            "UPDATE games SET meta_checked_at=?1 WHERE id=?2",
+            params![now_ts(), game],
+        )?;
         Ok(())
     }
     /// Games whose metadata has never been fetched (or whose last attempt is older than `older_than`).
-    pub fn games_needing_metadata(&self, older_than: i64) -> Result<Vec<(i64, String, Option<u32>)>> {
+    pub fn games_needing_metadata(
+        &self,
+        older_than: i64,
+    ) -> Result<Vec<(i64, String, Option<u32>)>> {
         let mut st = self.conn.prepare(
             "SELECT g.id, g.title, (SELECT steam_appid FROM installs i WHERE i.game_id=g.id AND steam_appid IS NOT NULL LIMIT 1)
              FROM games g
@@ -520,7 +606,11 @@ impl Db {
              ORDER BY g.favorite DESC, g.last_played DESC, g.id",
         )?;
         let rows = st.query_map(params![older_than], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<i64>>(2)?.map(|v| v as u32)))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get::<_, Option<i64>>(2)?.map(|v| v as u32),
+            ))
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -530,13 +620,18 @@ impl Db {
     pub fn add_tag(&self, game: i64, tag: &str) -> Result<()> {
         let t = tag.trim();
         if !t.is_empty() {
-            self.conn
-                .execute("INSERT OR IGNORE INTO tags(game_id, tag) VALUES (?1, ?2)", params![game, t])?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags(game_id, tag) VALUES (?1, ?2)",
+                params![game, t],
+            )?;
         }
         Ok(())
     }
     pub fn remove_tag(&self, game: i64, tag: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM tags WHERE game_id=?1 AND tag=?2", params![game, tag])?;
+        self.conn.execute(
+            "DELETE FROM tags WHERE game_id=?1 AND tag=?2",
+            params![game, tag],
+        )?;
         Ok(())
     }
     pub fn create_collection(&self, name: &str) -> Result<i64> {
@@ -544,15 +639,25 @@ impl Db {
         if n.is_empty() {
             return Err(Error::Other("collection name is empty".into()));
         }
-        self.conn.execute("INSERT OR IGNORE INTO collections(name) VALUES (?1)", params![n])?;
-        Ok(self.conn.query_row("SELECT id FROM collections WHERE name=?1", params![n], |r| r.get(0))?)
+        self.conn.execute(
+            "INSERT OR IGNORE INTO collections(name) VALUES (?1)",
+            params![n],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM collections WHERE name=?1",
+            params![n],
+            |r| r.get(0),
+        )?)
     }
     pub fn delete_collection(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM collections WHERE id=?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM collections WHERE id=?1", params![id])?;
         Ok(())
     }
     pub fn collections(&self) -> Result<Vec<(i64, String)>> {
-        let mut st = self.conn.prepare("SELECT id, name FROM collections ORDER BY name COLLATE NOCASE")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT id, name FROM collections ORDER BY name COLLATE NOCASE")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -577,7 +682,12 @@ impl Db {
         if !exe.is_file() {
             return Err(Error::Other(format!("{} is not a file", exe.display())));
         }
-        let mut d = Discovered::new(Platform::Manual, title.trim(), Launch::Exe(exe.to_path_buf()), "manual");
+        let mut d = Discovered::new(
+            Platform::Manual,
+            title.trim(),
+            Launch::Exe(exe.to_path_buf()),
+            "manual",
+        );
         d.exe = Some(exe.to_path_buf());
         d.install_dir = exe.parent().map(Path::to_path_buf);
         d.confidence = 1.0;
@@ -600,9 +710,26 @@ impl Db {
         let mut st = self.conn.prepare(
             "SELECT id, install_dir, exe, launch_kind, platform, available, unavailable_reason FROM installs WHERE status<>'rejected'",
         )?;
-        let rows: Vec<(i64, Option<String>, Option<String>, String, String, bool, Option<String>)> = st
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(
+            i64,
+            Option<String>,
+            Option<String>,
+            String,
+            String,
+            bool,
+            Option<String>,
+        )> = st
             .query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
             })?
             .collect::<std::result::Result<_, _>>()?;
         let mut changed = 0;
@@ -629,14 +756,18 @@ impl Db {
     }
 
     pub fn unavailable_reason(&self, install: i64) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .query_row("SELECT unavailable_reason FROM installs WHERE id=?1", params![install], |r| r.get(0))?)
+        Ok(self.conn.query_row(
+            "SELECT unavailable_reason FROM installs WHERE id=?1",
+            params![install],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn set_install_size(&self, install: i64, size: u64) -> Result<()> {
-        self.conn
-            .execute("UPDATE installs SET size_bytes=?1 WHERE id=?2", params![size as i64, install])?;
+        self.conn.execute(
+            "UPDATE installs SET size_bytes=?1 WHERE id=?2",
+            params![size as i64, install],
+        )?;
         Ok(())
     }
 
@@ -645,13 +776,21 @@ impl Db {
         let mut st = self.conn.prepare(
             "SELECT id, install_dir FROM installs WHERE size_bytes IS NULL AND install_dir IS NOT NULL AND available=1 AND status<>'rejected'",
         )?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, PathBuf::from(r.get::<_, String>(1)?))))?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     // ---------------------------------------------------------------- sessions & stats
 
-    pub fn record_session(&self, game: i64, install: Option<i64>, started: i64, ended: i64) -> Result<()> {
+    pub fn record_session(
+        &self,
+        game: i64,
+        install: Option<i64>,
+        started: i64,
+        ended: i64,
+    ) -> Result<()> {
         let secs = (ended - started).max(0);
         if secs < 5 {
             return Ok(());
@@ -702,8 +841,10 @@ impl Db {
     }
     /// Marks scans left "running" by a crash as interrupted.
     pub fn close_stale_scans(&self) -> Result<()> {
-        self.conn
-            .execute("UPDATE scans SET status='interrupted', finished_at=started_at WHERE status='running'", [])?;
+        self.conn.execute(
+            "UPDATE scans SET status='interrupted', finished_at=started_at WHERE status='running'",
+            [],
+        )?;
         Ok(())
     }
     pub fn scan_history(&self, limit: usize) -> Result<Vec<ScanRecord>> {
@@ -731,22 +872,30 @@ impl Db {
         self.string_list("SELECT path FROM exclusions ORDER BY path")
     }
     pub fn add_exclusion(&self, p: &Path) -> Result<()> {
-        self.conn.execute("INSERT OR IGNORE INTO exclusions(path) VALUES (?1)", params![p2s(p)])?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO exclusions(path) VALUES (?1)",
+            params![p2s(p)],
+        )?;
         Ok(())
     }
     pub fn remove_exclusion(&self, p: &Path) -> Result<()> {
-        self.conn.execute("DELETE FROM exclusions WHERE path=?1", params![p2s(p)])?;
+        self.conn
+            .execute("DELETE FROM exclusions WHERE path=?1", params![p2s(p)])?;
         Ok(())
     }
     pub fn scan_roots(&self) -> Result<Vec<PathBuf>> {
         self.string_list("SELECT path FROM scan_roots ORDER BY path")
     }
     pub fn add_scan_root(&self, p: &Path) -> Result<()> {
-        self.conn.execute("INSERT OR IGNORE INTO scan_roots(path) VALUES (?1)", params![p2s(p)])?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO scan_roots(path) VALUES (?1)",
+            params![p2s(p)],
+        )?;
         Ok(())
     }
     pub fn remove_scan_root(&self, p: &Path) -> Result<()> {
-        self.conn.execute("DELETE FROM scan_roots WHERE path=?1", params![p2s(p)])?;
+        self.conn
+            .execute("DELETE FROM scan_roots WHERE path=?1", params![p2s(p)])?;
         Ok(())
     }
     fn string_list(&self, sql: &str) -> Result<Vec<PathBuf>> {
@@ -758,9 +907,11 @@ impl Db {
     pub fn cache_get(&self, path: &str) -> Result<Option<(i64, f32, String)>> {
         Ok(self
             .conn
-            .query_row("SELECT mtime, score, payload FROM scan_cache WHERE path=?1", params![path], |r| {
-                Ok((r.get(0)?, r.get::<_, f64>(1)? as f32, r.get(2)?))
-            })
+            .query_row(
+                "SELECT mtime, score, payload FROM scan_cache WHERE path=?1",
+                params![path],
+                |r| Ok((r.get(0)?, r.get::<_, f64>(1)? as f32, r.get(2)?)),
+            )
             .optional()?)
     }
     pub fn cache_put(&self, path: &str, mtime: i64, score: f32, payload: &str) -> Result<()> {
@@ -778,9 +929,11 @@ impl Db {
     pub fn meta_get(&self, key: &str) -> Result<Option<(String, i64)>> {
         Ok(self
             .conn
-            .query_row("SELECT body, fetched_at FROM meta_cache WHERE key=?1", params![key], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+            .query_row(
+                "SELECT body, fetched_at FROM meta_cache WHERE key=?1",
+                params![key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()?)
     }
     pub fn meta_put(&self, key: &str, body: &str) -> Result<()> {
@@ -796,12 +949,18 @@ impl Db {
     pub fn setting_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT value FROM settings WHERE key=?1", params![key], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key=?1",
+                params![key],
+                |r| r.get(0),
+            )
             .optional()?)
     }
     pub fn setting_set(&self, key: &str, value: &str) -> Result<()> {
-        self.conn
-            .execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)", params![key, value])?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
         Ok(())
     }
 
@@ -829,7 +988,9 @@ impl Db {
         }
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v < 1 || v > SCHEMA_VERSION {
-            return Err(Error::Other(format!("unsupported backup schema version {v}")));
+            return Err(Error::Other(format!(
+                "unsupported backup schema version {v}"
+            )));
         }
         conn.query_row("SELECT count(*) FROM games", [], |r| r.get::<_, i64>(0))?;
         Ok(())
@@ -841,9 +1002,11 @@ impl Db {
             [],
             |r| r.get(0),
         )?;
-        let review: i64 =
-            self.conn
-                .query_row("SELECT count(*) FROM installs WHERE status='review'", [], |r| r.get(0))?;
+        let review: i64 = self.conn.query_row(
+            "SELECT count(*) FROM installs WHERE status='review'",
+            [],
+            |r| r.get(0),
+        )?;
         Ok((games, review))
     }
 }
@@ -904,11 +1067,21 @@ mod tests {
     #[test]
     fn same_game_across_methods_is_one_install() {
         let mut db = Db::open_memory().unwrap();
-        let a = disc(Platform::Steam, "Hades", Some("1145360"), Some("D:\\Steam\\steamapps\\common\\Hades"));
+        let a = disc(
+            Platform::Steam,
+            "Hades",
+            Some("1145360"),
+            Some("D:\\Steam\\steamapps\\common\\Hades"),
+        );
         let (g1, i1, new1) = db.upsert_discovered(&a).unwrap();
         assert!(new1);
         // same directory found again by the deep scan as a generic standalone discovery
-        let mut b = disc(Platform::Standalone, "Hades", None, Some("d:\\steam\\steamapps\\common\\hades\\"));
+        let mut b = disc(
+            Platform::Standalone,
+            "Hades",
+            None,
+            Some("d:\\steam\\steamapps\\common\\hades\\"),
+        );
         b.confidence = 0.8;
         let (g2, i2, new2) = db.upsert_discovered(&b).unwrap();
         assert_eq!((g1, i1), (g2, i2));
@@ -919,8 +1092,20 @@ mod tests {
     #[test]
     fn same_title_other_platform_keeps_both_installs() {
         let mut db = Db::open_memory().unwrap();
-        db.upsert_discovered(&disc(Platform::Steam, "Control", Some("870780"), Some("D:\\a"))).unwrap();
-        db.upsert_discovered(&disc(Platform::Epic, "CONTROL™", Some("Calluna"), Some("E:\\b"))).unwrap();
+        db.upsert_discovered(&disc(
+            Platform::Steam,
+            "Control",
+            Some("870780"),
+            Some("D:\\a"),
+        ))
+        .unwrap();
+        db.upsert_discovered(&disc(
+            Platform::Epic,
+            "CONTROL™",
+            Some("Calluna"),
+            Some("E:\\b"),
+        ))
+        .unwrap();
         let games = db.load_games().unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].installs.len(), 2);
@@ -950,16 +1135,24 @@ mod tests {
         let mut d = disc(Platform::Standalone, "Mystery", None, Some("C:\\m"));
         d.confidence = 0.5;
         let (_, i, _) = db.upsert_discovered(&d).unwrap();
-        assert_eq!(db.load_games().unwrap()[0].installs[0].status, InstallStatus::Review);
+        assert_eq!(
+            db.load_games().unwrap()[0].installs[0].status,
+            InstallStatus::Review
+        );
         db.set_install_status(i, InstallStatus::Rejected).unwrap();
         db.upsert_discovered(&d).unwrap();
-        assert_eq!(db.load_games().unwrap()[0].installs[0].status, InstallStatus::Rejected);
+        assert_eq!(
+            db.load_games().unwrap()[0].installs[0].status,
+            InstallStatus::Rejected
+        );
     }
 
     #[test]
     fn sessions_accumulate_playtime() {
         let mut db = Db::open_memory().unwrap();
-        let (g, i, _) = db.upsert_discovered(&disc(Platform::Gog, "A", Some("1"), Some("C:\\a"))).unwrap();
+        let (g, i, _) = db
+            .upsert_discovered(&disc(Platform::Gog, "A", Some("1"), Some("C:\\a")))
+            .unwrap();
         db.record_session(g, Some(i), 1000, 4600).unwrap();
         db.record_session(g, Some(i), 5000, 5002).unwrap(); // too short, ignored
         let games = db.load_games().unwrap();
@@ -971,7 +1164,8 @@ mod tests {
     fn backup_roundtrip_validates() {
         let dir = crate::testutil::tmp().unwrap();
         let mut db = Db::open(&dir.path().join("lib.db")).unwrap();
-        db.upsert_discovered(&disc(Platform::Gog, "A", Some("1"), Some("C:\\a"))).unwrap();
+        db.upsert_discovered(&disc(Platform::Gog, "A", Some("1"), Some("C:\\a")))
+            .unwrap();
         let out = dir.path().join("b.db");
         db.backup_to(&out).unwrap();
         Db::validate_backup(&out).unwrap();

@@ -18,7 +18,10 @@ pub fn steam_root() -> Option<PathBuf> {
         }
     }
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    for sub in ["SOFTWARE\\WOW6432Node\\Valve\\Steam", "SOFTWARE\\Valve\\Steam"] {
+    for sub in [
+        "SOFTWARE\\WOW6432Node\\Valve\\Steam",
+        "SOFTWARE\\Valve\\Steam",
+    ] {
         if let Ok(k) = hklm.open_subkey(sub) {
             if let Ok(p) = k.get_value::<String, _>("InstallPath") {
                 let p = PathBuf::from(p);
@@ -63,10 +66,14 @@ struct Played {
 
 fn playtimes(root: &Path) -> HashMap<u32, Played> {
     let mut map: HashMap<u32, Played> = HashMap::new();
-    let Ok(users) = std::fs::read_dir(root.join("userdata")) else { return map };
+    let Ok(users) = std::fs::read_dir(root.join("userdata")) else {
+        return map;
+    };
     for u in users.flatten() {
         let cfg = u.path().join("config").join("localconfig.vdf");
-        let Ok(text) = std::fs::read_to_string(&cfg) else { continue };
+        let Ok(text) = std::fs::read_to_string(&cfg) else {
+            continue;
+        };
         let Ok(v) = vdf::parse(&text) else {
             tracing::warn!("could not parse {}", cfg.display());
             continue;
@@ -79,7 +86,10 @@ fn playtimes(root: &Path) -> HashMap<u32, Played> {
             let Ok(id) = id.parse::<u32>() else { continue };
             let lp = a.i64_of("LastPlayed").unwrap_or(0);
             let pt = a.i64_of("Playtime").unwrap_or(0);
-            let e = map.entry(id).or_insert(Played { last_played: 0, minutes: 0 });
+            let e = map.entry(id).or_insert(Played {
+                last_played: 0,
+                minutes: 0,
+            });
             e.last_played = e.last_played.max(lp);
             e.minutes = e.minutes.max(pt);
         }
@@ -87,7 +97,13 @@ fn playtimes(root: &Path) -> HashMap<u32, Played> {
     map
 }
 
-const SKIP_NAMES: &[&str] = &["steamworks common", "proton", "steam linux runtime", "steam controller", "source sdk base"];
+const SKIP_NAMES: &[&str] = &[
+    "steamworks common",
+    "proton",
+    "steam linux runtime",
+    "steam controller",
+    "source sdk base",
+];
 /// Software that lives in Steam but is not a game: surfaced for review instead of the library.
 const NON_GAME_APPIDS: &[u32] = &[250820, 431960, 1493710, 365670, 223850, 1067560];
 
@@ -122,18 +138,26 @@ pub fn detect(extra_libraries: &[PathBuf]) -> Vec<Discovered> {
     detect_in(libs.iter().map(|p| p.as_path()), &played)
 }
 
-fn detect_in<'a>(libs: impl Iterator<Item = &'a Path>, played: &HashMap<u32, Played>) -> Vec<Discovered> {
+fn detect_in<'a>(
+    libs: impl Iterator<Item = &'a Path>,
+    played: &HashMap<u32, Played>,
+) -> Vec<Discovered> {
     let mut out = Vec::new();
     for lib in libs {
         let apps = lib.join("steamapps");
-        let Ok(rd) = std::fs::read_dir(&apps) else { continue };
+        let Ok(rd) = std::fs::read_dir(&apps) else {
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
             if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
-            let Some((appid, title, dir, size, last_played, updated, _)) = parse_manifest(&text) else {
+            let Ok(text) = std::fs::read_to_string(e.path()) else {
+                continue;
+            };
+            let Some((appid, title, dir, size, last_played, updated, _)) = parse_manifest(&text)
+            else {
                 tracing::debug!("skipping {} (corrupt or not installed)", name);
                 continue;
             };
@@ -142,7 +166,12 @@ fn detect_in<'a>(libs: impl Iterator<Item = &'a Path>, played: &HashMap<u32, Pla
                 continue;
             }
             let install_dir = apps.join("common").join(&dir);
-            let mut d = Discovered::new(Platform::Steam, title, Launch::Uri(format!("steam://rungameid/{appid}")), "steam-manifest");
+            let mut d = Discovered::new(
+                Platform::Steam,
+                title,
+                Launch::Uri(format!("steam://rungameid/{appid}")),
+                "steam-manifest",
+            );
             d.external_id = Some(appid.to_string());
             d.steam_appid = Some(appid);
             d.install_dir = Some(install_dir);
@@ -187,12 +216,21 @@ mod tests {
         std::fs::write(apps.join("appmanifest_228980.acf"), "\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" \"installdir\" \"x\" \"StateFlags\" \"4\" }").unwrap();
         std::fs::write(apps.join("appmanifest_bad.acf"), "\"AppState\" { oops").unwrap();
         let mut played = HashMap::new();
-        played.insert(1145360, Played { last_played: 1800000000, minutes: 120 });
+        played.insert(
+            1145360,
+            Played {
+                last_played: 1800000000,
+                minutes: 120,
+            },
+        );
         let found = detect_in(std::iter::once(t.path()), &played);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].title, "Hades");
         assert_eq!(found[0].imported_playtime_secs, Some(7200));
         assert_eq!(found[0].last_played, Some(1800000000));
-        assert_eq!(found[0].launch, Launch::Uri("steam://rungameid/1145360".into()));
+        assert_eq!(
+            found[0].launch,
+            Launch::Uri("steam://rungameid/1145360".into())
+        );
     }
 }

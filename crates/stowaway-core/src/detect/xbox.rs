@@ -19,7 +19,10 @@ pub struct GameConfig {
 
 pub fn parse_config(xml: &str) -> Option<GameConfig> {
     let mut r = Reader::from_str(xml);
-    let mut cfg = GameConfig { app_id: "Game".into(), ..Default::default() };
+    let mut cfg = GameConfig {
+        app_id: "Game".into(),
+        ..Default::default()
+    };
     let mut in_store = false;
     let mut first_exe = true;
     loop {
@@ -30,7 +33,11 @@ pub fn parse_config(xml: &str) -> Option<GameConfig> {
                     e.attributes()
                         .flatten()
                         .find(|a| a.key.as_ref() == key)
-                        .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
+                        .and_then(|a| {
+                            a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .ok()
+                                .map(|v| v.into_owned())
+                        })
                 };
                 match name.as_str() {
                     "Identity" => cfg.identity_name = attr("Name").unwrap_or_default(),
@@ -46,7 +53,11 @@ pub fn parse_config(xml: &str) -> Option<GameConfig> {
                 }
             }
             Ok(Event::Text(t)) if in_store => {
-                cfg.store_id = Some(t.xml_content(quick_xml::XmlVersion::Implicit1_0).trim().to_string());
+                cfg.store_id = Some(
+                    t.xml_content(quick_xml::XmlVersion::Implicit1_0)
+                        .trim()
+                        .to_string(),
+                );
                 in_store = false;
             }
             Ok(Event::End(_)) => in_store = false,
@@ -73,7 +84,8 @@ fn registered_families() -> HashMap<String, String> {
         if parts.len() >= 5 {
             let name = parts[0].to_string();
             let publisher = parts[parts.len() - 1];
-            map.entry(name.clone()).or_insert_with(|| format!("{name}_{publisher}"));
+            map.entry(name.clone())
+                .or_insert_with(|| format!("{name}_{publisher}"));
         }
     }
     map
@@ -81,20 +93,31 @@ fn registered_families() -> HashMap<String, String> {
 
 /// `X:\XboxGames` on every given drive plus extra user-provided library roots.
 pub fn library_roots(drives: &[PathBuf]) -> Vec<PathBuf> {
-    drives.iter().map(|d| d.join("XboxGames")).filter(|p| p.is_dir()).collect()
+    drives
+        .iter()
+        .map(|d| d.join("XboxGames"))
+        .filter(|p| p.is_dir())
+        .collect()
 }
 
 pub fn detect(drive_roots: &[PathBuf]) -> Vec<Discovered> {
     let families = registered_families();
     let mut out = Vec::new();
     for root in library_roots(drive_roots) {
-        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let Ok(rd) = std::fs::read_dir(&root) else {
+            continue;
+        };
         for e in rd.flatten() {
             let content = e.path().join("Content");
             if !content.is_dir() {
                 continue;
             }
-            if let Some(d) = from_content(&content, &e.file_name().to_string_lossy(), &families, Platform::Xbox) {
+            if let Some(d) = from_content(
+                &content,
+                &e.file_name().to_string_lossy(),
+                &families,
+                Platform::Xbox,
+            ) {
                 out.push(d);
             }
         }
@@ -102,7 +125,12 @@ pub fn detect(drive_roots: &[PathBuf]) -> Vec<Discovered> {
     out
 }
 
-fn from_content(content: &Path, folder: &str, families: &HashMap<String, String>, platform: Platform) -> Option<Discovered> {
+fn from_content(
+    content: &Path,
+    folder: &str,
+    families: &HashMap<String, String>,
+    platform: Platform,
+) -> Option<Discovered> {
     let xml = std::fs::read_to_string(content.join("MicrosoftGame.config")).ok()?;
     let cfg = match parse_config(&xml) {
         Some(c) => c,
@@ -141,7 +169,7 @@ mod tests {
         assert_eq!(c.display_name.as_deref(), Some("Foo Game"));
         assert_eq!(c.app_id, "Game");
         assert_eq!(c.store_id.as_deref(), Some("9ABCDEF"));
-        
+
         assert!(parse_config("not xml").is_none());
     }
 }

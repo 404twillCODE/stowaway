@@ -147,7 +147,8 @@ mod tests {
     #[test]
     fn partial_blob_loads_with_defaults() {
         let db = Db::open_memory().unwrap();
-        db.setting_set("settings", r#"{"accent":3,"theme":"Light"}"#).unwrap();
+        db.setting_set("settings", r#"{"accent":3,"theme":"Light"}"#)
+            .unwrap();
         let s = Settings::load(&db);
         assert_eq!(s.accent, 3);
         assert_eq!(s.theme, Theme::Light);

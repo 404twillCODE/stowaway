@@ -82,8 +82,14 @@ impl Progress {
     }
 
     pub fn elapsed(&self) -> Duration {
-        let Some(s) = *self.started.lock() else { return Duration::ZERO };
-        let paused = *self.paused_for.lock() + self.pause_started.lock().map_or(Duration::ZERO, |p| p.elapsed());
+        let Some(s) = *self.started.lock() else {
+            return Duration::ZERO;
+        };
+        let paused = *self.paused_for.lock()
+            + self
+                .pause_started
+                .lock()
+                .map_or(Duration::ZERO, |p| p.elapsed());
         s.elapsed().saturating_sub(paused)
     }
 
@@ -144,15 +150,39 @@ struct CachedVerdict {
 }
 
 const SKIP_DIR_NAMES: &[&str] = &[
-    "$recycle.bin", "system volume information", "windows", "windowsapps", "node_modules", ".git", ".svn",
-    "steamapps", "$windows.~bt", "$windows.~ws", "recovery", "config.msi", "msocache", "perflogs", "winsxs",
-    "__pycache__", ".cache", ".cargo", ".rustup", ".gradle", ".m2", ".npm", ".nuget", "site-packages",
+    "$recycle.bin",
+    "system volume information",
+    "windows",
+    "windowsapps",
+    "node_modules",
+    ".git",
+    ".svn",
+    "steamapps",
+    "$windows.~bt",
+    "$windows.~ws",
+    "recovery",
+    "config.msi",
+    "msocache",
+    "perflogs",
+    "winsxs",
+    "__pycache__",
+    ".cache",
+    ".cargo",
+    ".rustup",
+    ".gradle",
+    ".m2",
+    ".npm",
+    ".nuget",
+    "site-packages",
 ];
 
 fn has_candidate_marker(entries: &[(String, bool)]) -> bool {
     entries.iter().any(|(n, is_dir)| {
         if *is_dir {
-            matches!(n.as_str(), "bin" | "bin64" | "x64" | "win64" | "binaries" | "game" | "bin_x64") || n.ends_with("_data")
+            matches!(
+                n.as_str(),
+                "bin" | "bin64" | "x64" | "win64" | "binaries" | "game" | "bin_x64"
+            ) || n.ends_with("_data")
         } else {
             n.ends_with(".exe")
         }
@@ -193,17 +223,19 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
             continue;
         }
         let n = ctx.prog.dirs_scanned.fetch_add(1, Ordering::Relaxed);
-        if n % 16 == 0 {
+        if n.is_multiple_of(16) {
             *ctx.prog.current_dir.lock() = dir.to_string_lossy().into_owned();
         }
         ticks += 1;
-        if ticks % 32 == 0 {
+        if ticks.is_multiple_of(32) {
             let p = ctx.cfg.speed.pause();
             if !p.is_zero() {
                 std::thread::sleep(p);
             }
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue }; // access denied etc: skip quietly
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        }; // access denied etc: skip quietly
         let mut names: Vec<(String, bool)> = Vec::new();
         let mut children: Vec<PathBuf> = Vec::new();
         for e in rd.flatten() {
@@ -228,11 +260,16 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
         let mut is_game_root = false;
         if has_candidate_marker(&names) {
             let mtime = util::mtime_secs(&dir);
-            let cached = ctx.db.as_ref().and_then(|d| d.lock().cache_get(&key).ok().flatten());
+            let cached = ctx
+                .db
+                .as_ref()
+                .and_then(|d| d.lock().cache_get(&key).ok().flatten());
             let verdict: Option<(f32, String, Option<PathBuf>)> = match cached {
                 Some((m, score, payload)) if m == mtime => {
                     ctx.prog.cache_hits.fetch_add(1, Ordering::Relaxed);
-                    serde_json::from_str::<CachedVerdict>(&payload).ok().map(|c| (score, c.title, c.exe))
+                    serde_json::from_str::<CachedVerdict>(&payload)
+                        .ok()
+                        .map(|c| (score, c.title, c.exe))
                 }
                 _ => {
                     let v = classify::classify_dir(&dir);
@@ -241,7 +278,11 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
                         None => (0.0, String::new(), None),
                     };
                     if let Some(db) = &ctx.db {
-                        let payload = serde_json::to_string(&CachedVerdict { title: title.clone(), exe: exe.clone() }).unwrap_or_default();
+                        let payload = serde_json::to_string(&CachedVerdict {
+                            title: title.clone(),
+                            exe: exe.clone(),
+                        })
+                        .unwrap_or_default();
                         let _ = db.lock().cache_put(&key, mtime, score, &payload);
                     }
                     v.map(|v| (v.score, v.title, v.exe))
@@ -249,7 +290,12 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
             };
             if let Some((score, title, Some(exe))) = verdict {
                 if score >= REVIEW_THRESHOLD {
-                    let mut d = Discovered::new(Platform::Standalone, title, Launch::Exe(exe.clone()), "deep-scan");
+                    let mut d = Discovered::new(
+                        Platform::Standalone,
+                        title,
+                        Launch::Exe(exe.clone()),
+                        "deep-scan",
+                    );
                     d.exe = Some(exe);
                     d.install_dir = Some(dir.clone());
                     d.confidence = score;
@@ -302,14 +348,19 @@ pub fn deep_scan(
             }
         }
     }
-    prog.units_total.store(units.len().max(1), Ordering::Relaxed);
+    prog.units_total
+        .store(units.len().max(1), Ordering::Relaxed);
 
     let ctx = Ctx {
         cfg,
         ctl,
         prog,
         sink,
-        db: cfg.db_path.as_ref().and_then(|p| Db::open(p).ok()).map(Mutex::new),
+        db: cfg
+            .db_path
+            .as_ref()
+            .and_then(|p| Db::open(p).ok())
+            .map(Mutex::new),
         known: cfg.known_dirs.iter().map(|p| dir_key(p)).collect(),
     };
     let queue = Mutex::new(units.into_iter().rev().collect::<Vec<_>>());
@@ -320,7 +371,9 @@ pub fn deep_scan(
                 if ctl.cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                let Some((unit, root_label)) = queue.lock().pop() else { return };
+                let Some((unit, root_label)) = queue.lock().pop() else {
+                    return;
+                };
                 *prog.current_root.lock() = root_label.clone();
                 // A root itself is scanned shallowly (only its own entries) to avoid re-walking its children.
                 if kept.iter().any(|r| dir_key(r) == dir_key(&unit)) {
@@ -333,24 +386,46 @@ pub fn deep_scan(
         }
     });
     let cancelled = ctl.cancel.load(Ordering::Relaxed);
-    *prog.state.lock() = if cancelled { ScanState::Cancelled } else { ScanState::Finished };
-    ScanSummary { dirs_scanned: prog.dirs_scanned.load(Ordering::Relaxed), found: prog.found.load(Ordering::Relaxed), cancelled }
+    *prog.state.lock() = if cancelled {
+        ScanState::Cancelled
+    } else {
+        ScanState::Finished
+    };
+    ScanSummary {
+        dirs_scanned: prog.dirs_scanned.load(Ordering::Relaxed),
+        found: prog.found.load(Ordering::Relaxed),
+        cancelled,
+    }
 }
 
 /// Examine just the root directory (the children are separate work units).
 fn scan_single_dir(ctx: &Ctx, dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let names: Vec<(String, bool)> = rd
         .flatten()
-        .filter_map(|e| e.metadata().ok().map(|m| (e.file_name().to_string_lossy().to_lowercase(), m.is_dir())))
+        .filter_map(|e| {
+            e.metadata()
+                .ok()
+                .map(|m| (e.file_name().to_string_lossy().to_lowercase(), m.is_dir()))
+        })
         .collect();
-    if !has_candidate_marker(&names) || classify::is_blocked_path(dir) || is_excluded(dir, &ctx.cfg.exclusions) {
+    if !has_candidate_marker(&names)
+        || classify::is_blocked_path(dir)
+        || is_excluded(dir, &ctx.cfg.exclusions)
+    {
         return;
     }
     if let Some(v) = classify::classify_dir(dir) {
         if v.score >= REVIEW_THRESHOLD {
             if let Some(exe) = v.exe.clone() {
-                let mut d = Discovered::new(Platform::Standalone, v.title, Launch::Exe(exe.clone()), "deep-scan");
+                let mut d = Discovered::new(
+                    Platform::Standalone,
+                    v.title,
+                    Launch::Exe(exe.clone()),
+                    "deep-scan",
+                );
                 d.exe = Some(exe);
                 d.install_dir = Some(dir.to_path_buf());
                 d.confidence = v.score;
@@ -391,7 +466,13 @@ mod tests {
     }
 
     fn cfg(root: &Path) -> DeepScanConfig {
-        DeepScanConfig { roots: vec![root.to_path_buf()], exclusions: vec![], speed: ScanSpeed::High, db_path: None, known_dirs: vec![] }
+        DeepScanConfig {
+            roots: vec![root.to_path_buf()],
+            exclusions: vec![],
+            speed: ScanSpeed::High,
+            db_path: None,
+            known_dirs: vec![],
+        }
     }
 
     #[test]
@@ -400,10 +481,18 @@ mod tests {
         build_tree(t.path());
         let (s, found) = run(&cfg(t.path()), &ScanControl::default());
         assert!(!s.cancelled);
-        let confirmed: Vec<_> = found.iter().filter(|d| d.confidence >= CONFIRM_THRESHOLD).collect();
+        let confirmed: Vec<_> = found
+            .iter()
+            .filter(|d| d.confidence >= CONFIRM_THRESHOLD)
+            .collect();
         assert_eq!(confirmed.len(), 1, "{found:?}");
         assert_eq!(confirmed[0].title, "Space Quest");
-        assert!(found.iter().all(|d| !d.install_dir.as_ref().unwrap().to_string_lossy().contains("Inner")));
+        assert!(found.iter().all(|d| !d
+            .install_dir
+            .as_ref()
+            .unwrap()
+            .to_string_lossy()
+            .contains("Inner")));
     }
 
     #[test]
@@ -468,6 +557,9 @@ mod tests {
             .unwrap_or(false);
         let (s, found) = run(&cfg(t.path()), &ScanControl::default());
         assert!(!s.cancelled);
-        assert!(found.iter().filter(|d| d.title == "Space Quest").count() == 1, "ok={ok}");
+        assert!(
+            found.iter().filter(|d| d.title == "Space Quest").count() == 1,
+            "ok={ok}"
+        );
     }
 }

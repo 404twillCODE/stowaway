@@ -13,48 +13,194 @@ pub struct Verdict {
 }
 
 const NEG_EXE: &[&str] = &[
-    "unins", "uninstall", "setup", "install", "crash", "report", "redist", "vcredist", "vc_redist",
-    "dxsetup", "dxwebsetup", "dotnet", "ndp", "easyanticheat", "easy anti", "battleye", "beclient",
-    "eosinstaller", "anticheat", "updater", "update", "helper", "webhelper", "cefsubprocess",
-    "crashpad", "handler", "oalinst", "physx", "7z", "notification_helper", "gamingrepair",
-    "bootstrapper", "diagnos", "vulkan-1", "msiexec", "createdump", "dumpuploader", "wininst",
-    "cleanup", "repair", "benchmarktool",
+    "unins",
+    "uninstall",
+    "setup",
+    "install",
+    "crash",
+    "report",
+    "redist",
+    "vcredist",
+    "vc_redist",
+    "dxsetup",
+    "dxwebsetup",
+    "dotnet",
+    "ndp",
+    "easyanticheat",
+    "easy anti",
+    "battleye",
+    "beclient",
+    "eosinstaller",
+    "anticheat",
+    "updater",
+    "update",
+    "helper",
+    "webhelper",
+    "cefsubprocess",
+    "crashpad",
+    "handler",
+    "oalinst",
+    "physx",
+    "7z",
+    "notification_helper",
+    "gamingrepair",
+    "bootstrapper",
+    "diagnos",
+    "vulkan-1",
+    "msiexec",
+    "createdump",
+    "dumpuploader",
+    "wininst",
+    "cleanup",
+    "repair",
+    "benchmarktool",
 ];
 
 /// Names that are only weak negatives: many real games ship a `launcher.exe`.
-const WEAK_NEG_EXE: &[&str] = &["launcher", "config", "settings", "editor", "tool", "server", "dedicated"];
+const WEAK_NEG_EXE: &[&str] = &[
+    "launcher",
+    "config",
+    "settings",
+    "editor",
+    "tool",
+    "server",
+    "dedicated",
+];
 
 const BLOCKED_PATH_PARTS: &[&str] = &[
-    "\\windows\\", "\\$recycle.bin", "\\system volume information", "\\windowsapps", "\\common files\\",
-    "\\microsoft visual studio", "\\jetbrains", "\\adobe", "\\microsoft office", "\\nvidia corporation",
-    "\\windows kits", "\\dotnet", "\\java\\", "\\python", "\\nodejs", "\\node_modules", "\\.git\\",
-    "\\appdata\\local\\temp", "\\programdata\\microsoft", "\\msys64", "\\.cargo", "\\.rustup", "\\windows defender",
-    "\\google\\chrome", "\\microsoft\\edge", "\\mozilla firefox", "\\7-zip", "\\vmware", "\\virtualbox",
-    "\\docker", "\\steam\\steamapps\\common\\steamworks shared", "\\steamapps\\common\\steam controller configs",
-    "\\program files\\git", "\\obs-studio", "\\discord", "\\microsoft sql server", "\\intel\\", "\\amd\\",
-    "\\rockstar games\\launcher", "\\rockstar games\\social club", "\\riot vanguard", "\\riot client", "\\epic games\\launcher", "\\epic online services", "\\battle.net\\", "\\realtek", "\\razer", "\\logitech", "\\corsair", "\\steelseries", "\\msi afterburner",
+    "\\windows\\",
+    "\\$recycle.bin",
+    "\\system volume information",
+    "\\windowsapps",
+    "\\common files\\",
+    "\\microsoft visual studio",
+    "\\jetbrains",
+    "\\adobe",
+    "\\microsoft office",
+    "\\nvidia corporation",
+    "\\windows kits",
+    "\\dotnet",
+    "\\java\\",
+    "\\python",
+    "\\nodejs",
+    "\\node_modules",
+    "\\.git\\",
+    "\\appdata\\local\\temp",
+    "\\programdata\\microsoft",
+    "\\msys64",
+    "\\.cargo",
+    "\\.rustup",
+    "\\windows defender",
+    "\\google\\chrome",
+    "\\microsoft\\edge",
+    "\\mozilla firefox",
+    "\\7-zip",
+    "\\vmware",
+    "\\virtualbox",
+    "\\docker",
+    "\\steam\\steamapps\\common\\steamworks shared",
+    "\\steamapps\\common\\steam controller configs",
+    "\\program files\\git",
+    "\\obs-studio",
+    "\\discord",
+    "\\microsoft sql server",
+    "\\intel\\",
+    "\\amd\\",
+    "\\rockstar games\\launcher",
+    "\\rockstar games\\social club",
+    "\\riot vanguard",
+    "\\riot client",
+    "\\epic games\\launcher",
+    "\\epic online services",
+    "\\battle.net\\",
+    "\\realtek",
+    "\\razer",
+    "\\logitech",
+    "\\corsair",
+    "\\steelseries",
+    "\\msi afterburner",
 ];
 
 /// Game-store clients and similar: they are not games and must never be listed as one.
 const LAUNCHER_EXES: &[&str] = &[
-    "steam.exe", "epicgameslauncher.exe", "battle.net.exe", "battle.net launcher.exe", "galaxyclient.exe",
-    "ubisoftconnect.exe", "upc.exe", "eadesktop.exe", "origin.exe", "riotclientservices.exe", "riotclientux.exe",
-    "playnite.desktopapp.exe", "launcher.exe.rockstar", "itch.exe", "amazon games.exe", "xboxpcapp.exe",
+    "steam.exe",
+    "epicgameslauncher.exe",
+    "battle.net.exe",
+    "battle.net launcher.exe",
+    "galaxyclient.exe",
+    "ubisoftconnect.exe",
+    "upc.exe",
+    "eadesktop.exe",
+    "origin.exe",
+    "riotclientservices.exe",
+    "riotclientux.exe",
+    "playnite.desktopapp.exe",
+    "launcher.exe.rockstar",
+    "itch.exe",
+    "amazon games.exe",
+    "xboxpcapp.exe",
 ];
 
 const GAME_COMPANIES: &[&str] = &[
-    "valve", "epic games", "ubisoft", "electronic arts", "blizzard", "bethesda", "cd projekt", "rockstar",
-    "square enix", "capcom", "bandai namco", "sega", "paradox", "devolver", "2k", "take-two", "activision",
-    "konami", "team17", "remedy", "id software", "arkane", "firaxis", "larian", "riot games", "mojang",
-    "supergiant", "re-logic", "landfall", "playstack", "annapurna", "focus", "thq", "deep silver",
-    "warner bros", "frontier developments", "krafton", "nexon", "coffee stain", "mediatonic", "obsidian",
-    "naughty dog", "from software", "fromsoftware", "gearbox", "creative assembly", "relic", "gaijin",
-    "wargaming", "hello games", "ninja kiwi", "behaviour interactive", "kojima",
+    "valve",
+    "epic games",
+    "ubisoft",
+    "electronic arts",
+    "blizzard",
+    "bethesda",
+    "cd projekt",
+    "rockstar",
+    "square enix",
+    "capcom",
+    "bandai namco",
+    "sega",
+    "paradox",
+    "devolver",
+    "2k",
+    "take-two",
+    "activision",
+    "konami",
+    "team17",
+    "remedy",
+    "id software",
+    "arkane",
+    "firaxis",
+    "larian",
+    "riot games",
+    "mojang",
+    "supergiant",
+    "re-logic",
+    "landfall",
+    "playstack",
+    "annapurna",
+    "focus",
+    "thq",
+    "deep silver",
+    "warner bros",
+    "frontier developments",
+    "krafton",
+    "nexon",
+    "coffee stain",
+    "mediatonic",
+    "obsidian",
+    "naughty dog",
+    "from software",
+    "fromsoftware",
+    "gearbox",
+    "creative assembly",
+    "relic",
+    "gaijin",
+    "wargaming",
+    "hello games",
+    "ninja kiwi",
+    "behaviour interactive",
+    "kojima",
 ];
 
 const ASSET_EXTS: &[&str] = &[
-    "pak", "pck", "bsa", "ba2", "vpk", "wad", "arc", "bundle", "assets", "forge", "upk", "uasset", "xp3",
-    "rpa", "resource", "resS", "bank", "fsb", "xnb", "gcf", "big", "cpk", "psarc", "ucas", "utoc", "npk",
+    "pak", "pck", "bsa", "ba2", "vpk", "wad", "arc", "bundle", "assets", "forge", "upk", "uasset",
+    "xp3", "rpa", "resource", "resS", "bank", "fsb", "xnb", "gcf", "big", "cpk", "psarc", "ucas",
+    "utoc", "npk",
 ];
 
 fn lower(s: &std::ffi::OsStr) -> String {
@@ -111,9 +257,20 @@ fn generic_product(name: &str) -> bool {
     let l = name.to_lowercase();
     l.len() < 2
         || l.len() > 64
-        || ["bootstrappackagedgame", "unity", "unreal", "microsoft", "game", "application", "launcher", "shipping", "win64", "client"]
-            .iter()
-            .any(|g| l == *g || l.starts_with("unity player") || l.starts_with("unrealengine"))
+        || [
+            "bootstrappackagedgame",
+            "unity",
+            "unreal",
+            "microsoft",
+            "game",
+            "application",
+            "launcher",
+            "shipping",
+            "win64",
+            "client",
+        ]
+        .iter()
+        .any(|g| l == *g || l.starts_with("unity player") || l.starts_with("unrealengine"))
         || l.contains(".exe")
 }
 
@@ -125,11 +282,18 @@ struct Entry {
 }
 
 fn list(dir: &Path) -> Vec<Entry> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     rd.flatten()
         .filter_map(|e| {
             let md = e.metadata().ok()?;
-            Some(Entry { name: lower(&e.file_name()), path: e.path(), is_dir: md.is_dir(), len: md.len() })
+            Some(Entry {
+                name: lower(&e.file_name()),
+                path: e.path(),
+                is_dir: md.is_dir(),
+                len: md.len(),
+            })
         })
         .collect()
 }
@@ -152,13 +316,23 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     };
 
     // Gather executables from the root and common binary sub-folders.
-    let mut exes: Vec<&Entry> = top.iter().filter(|e| !e.is_dir && e.name.ends_with(".exe")).collect();
+    let mut exes: Vec<&Entry> = top
+        .iter()
+        .filter(|e| !e.is_dir && e.name.ends_with(".exe"))
+        .collect();
     let mut sub_entries: Vec<Entry> = Vec::new();
     for e in top.iter().filter(|e| e.is_dir) {
-        if matches!(e.name.as_str(), "bin" | "bin64" | "x64" | "win64" | "binaries" | "game" | "bin_x64") {
+        if matches!(
+            e.name.as_str(),
+            "bin" | "bin64" | "x64" | "win64" | "binaries" | "game" | "bin_x64"
+        ) {
             sub_entries.extend(list(&e.path));
             if e.name == "binaries" {
-                if let Some(w) = top.iter().find(|x| x.name == "binaries").map(|x| x.path.join("Win64")) {
+                if let Some(w) = top
+                    .iter()
+                    .find(|x| x.name == "binaries")
+                    .map(|x| x.path.join("Win64"))
+                {
                     sub_entries.extend(list(&w));
                 }
             }
@@ -171,16 +345,30 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
             }
         }
     }
-    let names: std::collections::HashSet<&str> =
-        top.iter().chain(sub_entries.iter()).map(|e| e.name.as_str()).collect();
-    exes.extend(sub_entries.iter().filter(|e| !e.is_dir && e.name.ends_with(".exe")));
-    if exes.is_empty() || exes.iter().any(|e| LAUNCHER_EXES.contains(&e.name.as_str())) {
+    let names: std::collections::HashSet<&str> = top
+        .iter()
+        .chain(sub_entries.iter())
+        .map(|e| e.name.as_str())
+        .collect();
+    exes.extend(
+        sub_entries
+            .iter()
+            .filter(|e| !e.is_dir && e.name.ends_with(".exe")),
+    );
+    if exes.is_empty()
+        || exes
+            .iter()
+            .any(|e| LAUNCHER_EXES.contains(&e.name.as_str()))
+    {
         return None;
     }
 
     // ----- negatives that mark ordinary desktop software
-    let electron = names.contains("chrome_100_percent.pak") || names.contains("libcef.dll") && !names.contains("unityplayer.dll");
-    let app_asar = top.iter().any(|e| e.is_dir && e.name == "resources") && names.contains("ffmpeg.dll") && names.contains("icudtl.dat");
+    let electron = names.contains("chrome_100_percent.pak")
+        || names.contains("libcef.dll") && !names.contains("unityplayer.dll");
+    let app_asar = top.iter().any(|e| e.is_dir && e.name == "resources")
+        && names.contains("ffmpeg.dll")
+        && names.contains("icudtl.dat");
     if electron || app_asar {
         score -= 0.8;
         reasons.push("looks like an Electron/CEF desktop app".into());
@@ -189,7 +377,10 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
         score -= 0.3;
         reasons.push("Qt desktop application".into());
     }
-    if names.contains("python3.dll") || names.contains("jvm.dll") || names.contains("coreclr.dll") && !names.contains("unityplayer.dll") {
+    if names.contains("python3.dll")
+        || names.contains("jvm.dll")
+        || names.contains("coreclr.dll") && !names.contains("unityplayer.dll")
+    {
         score -= 0.2;
     }
 
@@ -198,12 +389,17 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     if names.contains("unityplayer.dll") && (has_data_dir || names.contains("gameassembly.dll")) {
         add(&mut score, 0.75, "Unity player", &mut reasons);
     } else if top.iter().any(|e| e.is_dir && e.name == "engine")
-        && top.iter().any(|e| e.is_dir && e.name == "binaries" || e.name.ends_with("-win64-shipping.exe"))
-        || sub_entries.iter().any(|e| e.name.ends_with("-win64-shipping.exe"))
+        && top
+            .iter()
+            .any(|e| e.is_dir && e.name == "binaries" || e.name.ends_with("-win64-shipping.exe"))
+        || sub_entries
+            .iter()
+            .any(|e| e.name.ends_with("-win64-shipping.exe"))
     {
         add(&mut score, 0.75, "Unreal Engine layout", &mut reasons);
     }
-    if top.iter().any(|e| e.name.ends_with(".pck")) && exes.iter().any(|e| e.name.ends_with(".exe")) {
+    if top.iter().any(|e| e.name.ends_with(".pck")) && exes.iter().any(|e| e.name.ends_with(".exe"))
+    {
         add(&mut score, 0.50, "Godot data pack", &mut reasons);
     }
     if names.contains("data.win") || names.contains("game.droid") {
@@ -212,13 +408,21 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     if top.iter().any(|e| e.is_dir && e.name == "renpy") {
         add(&mut score, 0.65, "Ren'Py game", &mut reasons);
     }
-    if names.contains("package.nw") || (names.contains("nw.dll") && top.iter().any(|e| e.is_dir && e.name == "www")) {
+    if names.contains("package.nw")
+        || (names.contains("nw.dll") && top.iter().any(|e| e.is_dir && e.name == "www"))
+    {
         add(&mut score, 0.40, "NW.js/RPG Maker game", &mut reasons);
     }
-    if names.contains("gameinfo.txt") || names.contains("hl2.exe") || names.contains("engine.dll") && names.contains("tier0.dll") {
+    if names.contains("gameinfo.txt")
+        || names.contains("hl2.exe")
+        || names.contains("engine.dll") && names.contains("tier0.dll")
+    {
         add(&mut score, 0.40, "Source engine game", &mut reasons);
     }
-    if top.iter().any(|e| e.name.starts_with("goggame-") && e.name.ends_with(".info")) {
+    if top
+        .iter()
+        .any(|e| e.name.starts_with("goggame-") && e.name.ends_with(".info"))
+    {
         add(&mut score, 0.80, "GOG game info file", &mut reasons);
     }
     if names.contains("steam_appid.txt") {
@@ -227,10 +431,30 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     if names.contains("steam_api64.dll") || names.contains("steam_api.dll") {
         add(&mut score, 0.35, "Steamworks library", &mut reasons);
     }
-    if names.contains("galaxy64.dll") || names.contains("galaxy.dll") || names.contains("eossdk-win64-shipping.dll") {
+    if names.contains("galaxy64.dll")
+        || names.contains("galaxy.dll")
+        || names.contains("eossdk-win64-shipping.dll")
+    {
         add(&mut score, 0.30, "GOG/Epic online SDK", &mut reasons);
     }
-    for dll in ["openvr_api.dll", "bink2w64.dll", "binkw64.dll", "nvngx_dlss.dll", "amd_ags_x64.dll", "xinput1_3.dll", "xinput9_1_0.dll", "fmodstudio.dll", "fmod.dll", "fmodex64.dll", "libfmod.dll", "wwisesdk.dll", "openal32.dll", "discord-rpc.dll", "physx3_x64.dll", "physx3common_x64.dll"] {
+    for dll in [
+        "openvr_api.dll",
+        "bink2w64.dll",
+        "binkw64.dll",
+        "nvngx_dlss.dll",
+        "amd_ags_x64.dll",
+        "xinput1_3.dll",
+        "xinput9_1_0.dll",
+        "fmodstudio.dll",
+        "fmod.dll",
+        "fmodex64.dll",
+        "libfmod.dll",
+        "wwisesdk.dll",
+        "openal32.dll",
+        "discord-rpc.dll",
+        "physx3_x64.dll",
+        "physx3common_x64.dll",
+    ] {
         if names.contains(dll) {
             add(&mut score, 0.12, "game middleware library", &mut reasons);
             break;
@@ -242,15 +466,28 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
         add(&mut score, 0.08, "SDL runtime", &mut reasons);
     }
     // asset containers and big data files
-    let asset_hit = top
-        .iter()
-        .chain(sub_entries.iter())
-        .any(|e| !e.is_dir && e.name.rsplit_once('.').is_some_and(|(_, x)| ASSET_EXTS.contains(&x)));
+    let asset_hit = top.iter().chain(sub_entries.iter()).any(|e| {
+        !e.is_dir
+            && e.name
+                .rsplit_once('.')
+                .is_some_and(|(_, x)| ASSET_EXTS.contains(&x))
+    });
     if asset_hit && !electron {
         add(&mut score, 0.25, "game asset archives", &mut reasons);
     }
-    let mut big = top.iter().filter(|e| !e.is_dir).map(|e| e.len).max().unwrap_or(0);
-    for e in top.iter().filter(|e| e.is_dir && matches!(e.name.as_str(), "data" | "content" | "paks" | "assets" | "movies" | "maps" | "resources")) {
+    let mut big = top
+        .iter()
+        .filter(|e| !e.is_dir)
+        .map(|e| e.len)
+        .max()
+        .unwrap_or(0);
+    for e in top.iter().filter(|e| {
+        e.is_dir
+            && matches!(
+                e.name.as_str(),
+                "data" | "content" | "paks" | "assets" | "movies" | "maps" | "resources"
+            )
+    }) {
         big = big.max(list(&e.path).iter().map(|x| x.len).max().unwrap_or(0));
     }
     if big > 500 * 1024 * 1024 {
@@ -259,22 +496,42 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
         add(&mut score, 0.12, "large data file", &mut reasons);
     }
     let lp = dir.to_string_lossy().to_lowercase().replace('/', "\\");
-    if ["\\games\\", "\\steamapps\\common\\", "\\xboxgames\\", "\\epic games\\", "\\gog games\\", "\\gog galaxy\\games\\", "\\ea games\\", "\\ubisoft game launcher\\games\\", "\\riot games\\", "\\roms\\", "\\my games\\"]
-        .iter()
-        .any(|h| lp.contains(h))
+    if [
+        "\\games\\",
+        "\\steamapps\\common\\",
+        "\\xboxgames\\",
+        "\\epic games\\",
+        "\\gog games\\",
+        "\\gog galaxy\\games\\",
+        "\\ea games\\",
+        "\\ubisoft game launcher\\games\\",
+        "\\riot games\\",
+        "\\roms\\",
+        "\\my games\\",
+    ]
+    .iter()
+    .any(|h| lp.contains(h))
     {
         add(&mut score, 0.15, "lives under a games folder", &mut reasons);
     }
 
     // ----- pick the executable
     let folder_name = dir.file_name().map(lower).unwrap_or_default();
-    let fkey: String = folder_name.chars().filter(|c| c.is_alphanumeric()).collect();
+    let fkey: String = folder_name
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
     let mut best: Option<(&Entry, f32)> = None;
     for e in &exes {
         if is_negative_exe(&e.name) {
             continue;
         }
-        let ekey: String = e.name.trim_end_matches(".exe").chars().filter(|c| c.is_alphanumeric()).collect();
+        let ekey: String = e
+            .name
+            .trim_end_matches(".exe")
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
         let mut s = 0.0f32;
         if !fkey.is_empty() && (ekey.contains(&fkey) || fkey.contains(&ekey) && ekey.len() > 2) {
             s += 3.0;
@@ -296,17 +553,30 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     }
     let (exe_entry, _) = best?;
     let exe_path = exe_entry.path.clone();
-    let info: ExeInfo = if score > -0.5 { exe_info(&exe_path) } else { ExeInfo::default() };
+    let info: ExeInfo = if score > -0.5 {
+        exe_info(&exe_path)
+    } else {
+        ExeInfo::default()
+    };
 
     if let Some(c) = info.company.as_deref().map(str::to_lowercase) {
         if GAME_COMPANIES.iter().any(|g| c.contains(g)) {
-            add(&mut score, 0.30, "known game publisher in executable", &mut reasons);
+            add(
+                &mut score,
+                0.30,
+                "known game publisher in executable",
+                &mut reasons,
+            );
         }
     }
     if exe_entry.len > 20 * 1024 * 1024 {
         add(&mut score, 0.08, "large executable", &mut reasons);
     }
-    if top.iter().any(|e| e.name.starts_with("unins") && e.name.ends_with(".exe")) && score > 0.0 {
+    if top
+        .iter()
+        .any(|e| e.name.starts_with("unins") && e.name.ends_with(".exe"))
+        && score > 0.0
+    {
         add(&mut score, 0.05, "installed via an installer", &mut reasons);
     }
 
@@ -323,7 +593,12 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
         }
     };
 
-    Some(Verdict { score: score.clamp(0.0, 1.0), title, exe: Some(exe_path), reasons })
+    Some(Verdict {
+        score: score.clamp(0.0, 1.0),
+        title,
+        exe: Some(exe_path),
+        reasons,
+    })
 }
 
 #[cfg(test)]
@@ -389,7 +664,13 @@ mod tests {
         let g = t.path().join("Big Shooter");
         touch(&g.join("BigShooter.exe"), 200_000);
         touch(&g.join("Engine").join("x.txt"), 1);
-        touch(&g.join("BigShooter").join("Binaries").join("Win64").join("BigShooter-Win64-Shipping.exe"), 500_000);
+        touch(
+            &g.join("BigShooter")
+                .join("Binaries")
+                .join("Win64")
+                .join("BigShooter-Win64-Shipping.exe"),
+            500_000,
+        );
         let v = classify_dir(&g).unwrap();
         assert!(v.score >= 0.7, "{:?}", v);
         assert!(v.exe.unwrap().ends_with("BigShooter.exe"));
@@ -407,7 +688,9 @@ mod tests {
     #[test]
     fn blocked_paths() {
         assert!(is_blocked_path(Path::new("C:\\Windows\\System32")));
-        assert!(is_blocked_path(Path::new("C:\\Program Files\\Adobe\\Photoshop")));
+        assert!(is_blocked_path(Path::new(
+            "C:\\Program Files\\Adobe\\Photoshop"
+        )));
         assert!(!is_blocked_path(Path::new("D:\\Games\\Hades")));
     }
 

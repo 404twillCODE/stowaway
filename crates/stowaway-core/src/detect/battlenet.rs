@@ -20,7 +20,10 @@ fn product_code(title: &str) -> Option<&'static str> {
         ("warcraft iii", "W3"),
         ("heroes of the storm", "Hero"),
     ];
-    table.iter().find(|(n, _)| t.starts_with(n)).map(|(_, c)| *c)
+    table
+        .iter()
+        .find(|(n, _)| t.starts_with(n))
+        .map(|(_, c)| *c)
 }
 
 pub fn detect() -> Vec<Discovered> {
@@ -31,9 +34,16 @@ pub fn detect() -> Vec<Discovered> {
         (HKEY_CURRENT_USER, KEY_READ),
     ] {
         let root = RegKey::predef(hive);
-        let Ok(un) = root.open_subkey_with_flags("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", view) else { continue };
+        let Ok(un) = root.open_subkey_with_flags(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+            view,
+        ) else {
+            continue;
+        };
         for name in un.enum_keys().flatten() {
-            let Ok(k) = un.open_subkey(&name) else { continue };
+            let Ok(k) = un.open_subkey(&name) else {
+                continue;
+            };
             let publisher: String = k.get_value("Publisher").unwrap_or_default();
             if !publisher.to_lowercase().contains("blizzard entertainment") {
                 continue;

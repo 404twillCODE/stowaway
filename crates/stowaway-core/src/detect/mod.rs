@@ -44,11 +44,26 @@ pub fn is_excluded(p: &Path, exclusions: &[PathBuf]) -> bool {
 }
 
 const KNOWN_FOLDERS: &[&str] = &[
-    "Games", "Game", "GOG Games", "GOG Galaxy\\Games", "Epic Games", "XboxGames", "Riot Games", "Program Files\\EA Games",
-    "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games", "Program Files\\Ubisoft\\Ubisoft Game Launcher\\games",
-    "Program Files (x86)\\GOG Galaxy\\Games", "Program Files\\Epic Games", "Program Files (x86)\\Epic Games",
-    "Program Files (x86)\\Origin Games", "Program Files\\Rockstar Games", "Program Files\\Amazon Games",
-    "Program Files (x86)\\Battle.net", "Blizzard", "itch", "Program Files\\Itch",
+    "Games",
+    "Game",
+    "GOG Games",
+    "GOG Galaxy\\Games",
+    "Epic Games",
+    "XboxGames",
+    "Riot Games",
+    "Program Files\\EA Games",
+    "Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games",
+    "Program Files\\Ubisoft\\Ubisoft Game Launcher\\games",
+    "Program Files (x86)\\GOG Galaxy\\Games",
+    "Program Files\\Epic Games",
+    "Program Files (x86)\\Epic Games",
+    "Program Files (x86)\\Origin Games",
+    "Program Files\\Rockstar Games",
+    "Program Files\\Amazon Games",
+    "Program Files (x86)\\Battle.net",
+    "Blizzard",
+    "itch",
+    "Program Files\\Itch",
 ];
 
 /// Steam libraries live anywhere; look for `steamapps` at drive root and one/two levels below.
@@ -58,7 +73,9 @@ pub fn find_steam_libraries(drives: &[PathBuf]) -> Vec<PathBuf> {
         if d.join("steamapps").is_dir() {
             out.push(d.clone());
         }
-        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        let Ok(rd) = std::fs::read_dir(d) else {
+            continue;
+        };
         for e in rd.flatten() {
             let p = e.path();
             let Ok(md) = e.metadata() else { continue };
@@ -70,7 +87,12 @@ pub fn find_steam_libraries(drives: &[PathBuf]) -> Vec<PathBuf> {
                 continue;
             }
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if matches!(name.as_str(), "games" | "program files" | "program files (x86)" | "steam" | "steamlibrary") || name.contains("steam") || name.contains("game") {
+            if matches!(
+                name.as_str(),
+                "games" | "program files" | "program files (x86)" | "steam" | "steamlibrary"
+            ) || name.contains("steam")
+                || name.contains("game")
+            {
                 if let Ok(rd2) = std::fs::read_dir(&p) {
                     for e2 in rd2.flatten() {
                         let p2 = e2.path();
@@ -86,7 +108,9 @@ pub fn find_steam_libraries(drives: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn classify_children(root: &Path, source: &'static str, depth: usize, out: &mut Vec<Discovered>) {
-    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in rd.flatten() {
         let Ok(md) = e.metadata() else { continue };
         if !md.is_dir() || util::is_reparse(&md) {
@@ -99,7 +123,12 @@ fn classify_children(root: &Path, source: &'static str, depth: usize, out: &mut 
         match classify::classify_dir(&p) {
             Some(v) if v.score >= REVIEW_THRESHOLD => {
                 if let Some(exe) = v.exe.clone() {
-                    let mut d = Discovered::new(Platform::Standalone, v.title, Launch::Exe(exe.clone()), source);
+                    let mut d = Discovered::new(
+                        Platform::Standalone,
+                        v.title,
+                        Launch::Exe(exe.clone()),
+                        source,
+                    );
                     d.exe = Some(exe);
                     d.install_dir = Some(p);
                     d.confidence = v.score;
@@ -117,11 +146,18 @@ fn classify_children(root: &Path, source: &'static str, depth: usize, out: &mut 
 
 /// Fast discovery from known locations, manifests, registry and shortcuts.
 pub fn quick_scan(opts: &DetectOptions, progress: &(dyn Fn(&str) + Sync)) -> Vec<Discovered> {
-    let all_drives: Vec<PathBuf> = util::scannable_drives().into_iter().map(|d| d.root).collect();
+    let all_drives: Vec<PathBuf> = util::scannable_drives()
+        .into_iter()
+        .map(|d| d.root)
+        .collect();
     let drives: Vec<PathBuf> = if opts.drives.is_empty() {
         all_drives.clone()
     } else {
-        all_drives.iter().filter(|d| opts.drives.contains(d)).cloned().collect()
+        all_drives
+            .iter()
+            .filter(|d| opts.drives.contains(d))
+            .cloned()
+            .collect()
     };
     let enabled = |p: Platform| !opts.disabled.contains(&p);
     let steam_libs = find_steam_libraries(&drives);
@@ -132,20 +168,32 @@ pub fn quick_scan(opts: &DetectOptions, progress: &(dyn Fn(&str) + Sync)) -> Vec
         macro_rules! job {
             ($label:expr, $plat:expr, $body:expr) => {
                 if enabled($plat) {
-                    jobs.push(($label, s.spawn(|| {
-                        progress($label);
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body)).unwrap_or_else(|_| {
-                            tracing::error!("detector '{}' panicked", $label);
-                            Vec::new()
-                        })
-                    })));
+                    jobs.push((
+                        $label,
+                        s.spawn(|| {
+                            progress($label);
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body))
+                                .unwrap_or_else(|_| {
+                                    tracing::error!("detector '{}' panicked", $label);
+                                    Vec::new()
+                                })
+                        }),
+                    ));
                 }
             };
         }
-        job!("Steam libraries", Platform::Steam, steam::detect(&steam_libs));
+        job!(
+            "Steam libraries",
+            Platform::Steam,
+            steam::detect(&steam_libs)
+        );
         job!("Epic Games manifests", Platform::Epic, epic::detect());
         job!("GOG registry", Platform::Gog, gog::detect());
-        job!("Xbox / Game Pass packages", Platform::Xbox, xbox::detect(&drives));
+        job!(
+            "Xbox / Game Pass packages",
+            Platform::Xbox,
+            xbox::detect(&drives)
+        );
         job!("Ubisoft Connect", Platform::Ubisoft, ubisoft::detect());
         job!("EA app", Platform::Ea, ea::detect(&drives));
         job!("Battle.net", Platform::BattleNet, battlenet::detect());
@@ -153,9 +201,21 @@ pub fn quick_scan(opts: &DetectOptions, progress: &(dyn Fn(&str) + Sync)) -> Vec
         job!("Riot Games", Platform::Riot, riot::detect());
         job!("Amazon Games", Platform::Amazon, amazon::detect());
         job!("itch.io", Platform::Itch, itch::detect());
-        job!("Emulator libraries", Platform::Emulator, emulator::detect(&opts.emulators));
-        job!("Installed programs", Platform::Standalone, registry::detect());
-        job!("Start Menu & Desktop shortcuts", Platform::Standalone, shortcuts::detect());
+        job!(
+            "Emulator libraries",
+            Platform::Emulator,
+            emulator::detect(&opts.emulators)
+        );
+        job!(
+            "Installed programs",
+            Platform::Standalone,
+            registry::detect()
+        );
+        job!(
+            "Start Menu & Desktop shortcuts",
+            Platform::Standalone,
+            shortcuts::detect()
+        );
         job!("Known game folders", Platform::Standalone, {
             let mut v = Vec::new();
             for d in &drives {
@@ -180,7 +240,9 @@ pub fn quick_scan(opts: &DetectOptions, progress: &(dyn Fn(&str) + Sync)) -> Vec
 
     let mut all: Vec<Discovered> = results.into_iter().flatten().collect();
     all.retain(|d| {
-        d.install_dir.as_deref().is_none_or(|p| !is_excluded(p, &opts.exclusions))
+        d.install_dir
+            .as_deref()
+            .is_none_or(|p| !is_excluded(p, &opts.exclusions))
             && !d.title.trim().is_empty()
             && validate_discovery(d)
     });
@@ -211,8 +273,20 @@ pub fn is_safe_uri(u: &str) -> bool {
         return u.len() > 17;
     }
     const OK: &[&str] = &[
-        "steam://", "com.epicgames.launcher://", "uplay://", "battlenet://", "amazon-games://", "origin2://",
-        "goggalaxy://", "ms-xbl-", "xbox://", "itch://", "rockstar://", "eadesktop://", "ea://", "riotclient://",
+        "steam://",
+        "com.epicgames.launcher://",
+        "uplay://",
+        "battlenet://",
+        "amazon-games://",
+        "origin2://",
+        "goggalaxy://",
+        "ms-xbl-",
+        "xbox://",
+        "itch://",
+        "rockstar://",
+        "eadesktop://",
+        "ea://",
+        "riotclient://",
     ];
     OK.iter().any(|p| l.starts_with(p))
 }
@@ -227,7 +301,11 @@ pub struct LauncherStatus {
 }
 
 fn reg_string(hive: winreg::HKEY, sub: &str, name: &str) -> Option<String> {
-    RegKey::predef(hive).open_subkey(sub).ok()?.get_value(name).ok()
+    RegKey::predef(hive)
+        .open_subkey(sub)
+        .ok()?
+        .get_value(name)
+        .ok()
 }
 
 fn env_path(var: &str, rest: &str) -> Option<PathBuf> {
@@ -235,18 +313,39 @@ fn env_path(var: &str, rest: &str) -> Option<PathBuf> {
 }
 
 pub fn launcher_status() -> Vec<LauncherStatus> {
-    let pf86 = std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).unwrap_or_else(|| "C:\\Program Files (x86)".into());
-    let pf = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| "C:\\Program Files".into());
+    let pf86 = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "C:\\Program Files (x86)".into());
+    let pf = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "C:\\Program Files".into());
     let first = |c: Vec<Option<PathBuf>>| c.into_iter().flatten().find(|p| p.exists());
     let mut v = Vec::new();
-    let mut push = |p: Platform, path: Option<PathBuf>| v.push(LauncherStatus { platform: p, installed: path.is_some(), path });
+    let mut push = |p: Platform, path: Option<PathBuf>| {
+        v.push(LauncherStatus {
+            platform: p,
+            installed: path.is_some(),
+            path,
+        })
+    };
 
-    push(Platform::Steam, steam::steam_root().map(|r| r.join("steam.exe")).filter(|p| p.exists()));
+    push(
+        Platform::Steam,
+        steam::steam_root()
+            .map(|r| r.join("steam.exe"))
+            .filter(|p| p.exists()),
+    );
     push(
         Platform::Epic,
         first(vec![
-            reg_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Epic Games\\EpicGamesLauncher", "AppDataPath")
-                .and(Some(pf86.join("Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe"))),
+            reg_string(
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\Epic Games\\EpicGamesLauncher",
+                "AppDataPath",
+            )
+            .and(Some(pf86.join(
+                "Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe",
+            ))),
             Some(pf86.join("Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe")),
             Some(pf86.join("Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe")),
         ]),
@@ -254,24 +353,37 @@ pub fn launcher_status() -> Vec<LauncherStatus> {
     push(
         Platform::Gog,
         first(vec![
-            reg_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\GalaxyClient\\paths", "client").map(|d| PathBuf::from(d).join("GalaxyClient.exe")),
+            reg_string(
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\GOG.com\\GalaxyClient\\paths",
+                "client",
+            )
+            .map(|d| PathBuf::from(d).join("GalaxyClient.exe")),
             Some(pf86.join("GOG Galaxy\\GalaxyClient.exe")),
         ]),
     );
     push(
         Platform::Xbox,
-        first(vec![
-            Some(pf.join("WindowsApps")).filter(|p| p.exists()).and_then(|_| xbox_app_present()),
-        ]),
+        first(vec![Some(pf.join("WindowsApps"))
+            .filter(|p| p.exists())
+            .and_then(|_| xbox_app_present())]),
     );
     push(
         Platform::BattleNet,
-        first(vec![Some(pf86.join("Battle.net\\Battle.net Launcher.exe")), Some(pf86.join("Battle.net\\Battle.net.exe"))]),
+        first(vec![
+            Some(pf86.join("Battle.net\\Battle.net Launcher.exe")),
+            Some(pf86.join("Battle.net\\Battle.net.exe")),
+        ]),
     );
     push(
         Platform::Ubisoft,
         first(vec![
-            reg_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher", "InstallDir").map(|d| PathBuf::from(d).join("UbisoftConnect.exe")),
+            reg_string(
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher",
+                "InstallDir",
+            )
+            .map(|d| PathBuf::from(d).join("UbisoftConnect.exe")),
             Some(pf86.join("Ubisoft\\Ubisoft Game Launcher\\UbisoftConnect.exe")),
         ]),
     );
@@ -286,13 +398,27 @@ pub fn launcher_status() -> Vec<LauncherStatus> {
     push(
         Platform::Rockstar,
         first(vec![
-            reg_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Rockstar Games\\Launcher", "InstallFolder").map(|d| PathBuf::from(d).join("Launcher.exe")),
+            reg_string(
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node\\Rockstar Games\\Launcher",
+                "InstallFolder",
+            )
+            .map(|d| PathBuf::from(d).join("Launcher.exe")),
             Some(pf.join("Rockstar Games\\Launcher\\Launcher.exe")),
         ]),
     );
     push(Platform::Riot, riot::client_path());
-    push(Platform::Amazon, first(vec![env_path("LOCALAPPDATA", "Amazon Games\\App\\Amazon Games.exe")]));
-    push(Platform::Itch, first(vec![env_path("LOCALAPPDATA", "itch\\itch.exe")]));
+    push(
+        Platform::Amazon,
+        first(vec![env_path(
+            "LOCALAPPDATA",
+            "Amazon Games\\App\\Amazon Games.exe",
+        )]),
+    );
+    push(
+        Platform::Itch,
+        first(vec![env_path("LOCALAPPDATA", "itch\\itch.exe")]),
+    );
     v
 }
 
@@ -303,7 +429,9 @@ fn xbox_app_present() -> Option<PathBuf> {
     k.enum_keys()
         .flatten()
         .any(|n| n.starts_with("Microsoft.GamingApp_"))
-        .then(|| PathBuf::from("shell:AppsFolder\\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App"))
+        .then(|| {
+            PathBuf::from("shell:AppsFolder\\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App")
+        })
 }
 
 pub fn launcher_launch_uri(p: Platform) -> Option<&'static str> {

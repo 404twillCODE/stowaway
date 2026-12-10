@@ -38,7 +38,13 @@ pub mod testutil {
     /// Temp dirs for tests live under the build directory, because the system temp folder
     /// is (deliberately) on the classifier's blocked-path list.
     pub fn tmp() -> std::io::Result<tempfile::TempDir> {
-        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().join("target").join("test-tmp");
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("target")
+            .join("test-tmp");
         std::fs::create_dir_all(&base)?;
         tempfile::Builder::new().prefix("t").tempdir_in(base)
     }
