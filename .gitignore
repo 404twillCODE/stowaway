@@ -1,0 +1,15 @@
+/target
+/dist
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+.claude/
+.vscode/
+.idea/
+*.pdb
+Thumbs.db
+desktop.ini
+/screenshots/_tmp/
