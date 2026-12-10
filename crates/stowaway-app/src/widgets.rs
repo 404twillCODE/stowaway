@@ -134,7 +134,7 @@ pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) 
                 title.to_string()
             },
             egui::TextFormat {
-                font_id: theme::heading((rect.width() * 0.13).clamp(11.0, 32.0)),
+                font_id: theme::heading((rect.width() * 0.11).clamp(11.0, 30.0)),
                 color: ink,
                 ..Default::default()
             },
@@ -142,7 +142,7 @@ pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) 
         job.wrap = egui::text::TextWrapping {
             max_width: art.width() * 0.90,
             max_rows: 4,
-            break_anywhere: true,
+            break_anywhere: false,
             ..Default::default()
         };
         let galley = clip.layout_job(job);
