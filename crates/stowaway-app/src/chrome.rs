@@ -41,27 +41,37 @@ impl App {
         let row_y = top + 14.0;
         let ph = 46.0;
 
-        // fade: solid at the very top, then dissolving, so scrolled content never meets a hard edge
+        let fade_height = if self.page == Page::Library {
+            TOP_PAD
+        } else {
+            TOP_PAD + 12.0
+        };
+        let fade_color = if self.page == Page::Home && !setup {
+            theme::veil(pal.bg0, 145)
+        } else {
+            pal.bg0
+        };
+        // Keep the floating controls legible while allowing Home art behind them.
         egui::Area::new(egui::Id::new("bar_fade"))
             .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .interactable(false)
             .show(ctx, |ui| {
                 let (r, _) =
-                    ui.allocate_exact_size(vec2(screen.width(), TOP_PAD + 12.0), Sense::hover());
+                    ui.allocate_exact_size(vec2(screen.width(), fade_height), Sense::hover());
                 let solid_to = r.top() + 48.0;
                 ui.painter().rect_filled(
                     Rect::from_min_max(r.min, pos2(r.right(), solid_to)),
                     CornerRadius::ZERO,
-                    pal.bg0,
+                    fade_color,
                 );
                 w::gradient(
                     ui.painter(),
                     Rect::from_min_max(pos2(r.left(), solid_to), r.max),
-                    pal.bg0,
-                    pal.bg0,
-                    theme::veil(pal.bg0, 0),
-                    theme::veil(pal.bg0, 0),
+                    fade_color,
+                    fade_color,
+                    Color32::TRANSPARENT,
+                    Color32::TRANSPARENT,
                 );
             });
 

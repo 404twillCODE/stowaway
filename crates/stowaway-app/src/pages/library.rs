@@ -27,7 +27,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                         .color(pal.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if w::accent_button(ui, "Add game", Some(Icon::Plus), true).clicked() {
+                    if w::flat_accent_button(ui, "Add game", Some(Icon::Plus)).clicked() {
                         app.dialog = Dialog::AddGame {
                             title: String::new(),
                             exe: String::new(),

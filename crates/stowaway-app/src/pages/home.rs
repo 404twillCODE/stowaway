@@ -18,6 +18,9 @@ use stowaway_core::process::RunState;
 use stowaway_core::util::{human_bytes, human_duration};
 
 const SIDE: f32 = 64.0;
+const SECTION_LABEL_H: f32 = 16.0;
+const CONTINUE_GAP: f32 = 24.0;
+const CONTINUE_CAPTION_H: f32 = 50.0;
 
 fn featured(app: &App) -> Option<i64> {
     let games = &app.games;
@@ -176,18 +179,24 @@ fn headline(ui: &Ui, rect: Rect, text: &str, age: f32, col: Color32) {
 
 /// The artwork as one textured mesh: darkened for readable text, fading out towards the bottom
 /// and the sides so it melts into the page instead of ending in an edge.
-fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
+fn backdrop_shape(area: Rect, art: &Art) -> egui::Shape {
     let (cols, rows) = (24usize, 16usize);
-    let rect_aspect = rect.width() / rect.height().max(1.0);
     let img_aspect = art.size.x / art.size.y.max(1.0);
+    let width = area
+        .width()
+        .min(area.height() * (img_aspect * 1.5).clamp(1.2, 2.3));
+    let rect = Rect::from_center_size(area.center(), vec2(width, area.height()));
+    let rect_aspect = rect.width() / rect.height().max(1.0);
     let uv = if img_aspect > rect_aspect {
         let w = rect_aspect / img_aspect;
-        Rect::from_min_max(pos2((1.0 - w) / 2.0, 0.0), pos2((1.0 + w) / 2.0, 1.0))
+        let x0 = (art.focus_x - w / 2.0).clamp(0.0, 1.0 - w);
+        Rect::from_min_max(pos2(x0, 0.0), pos2(x0 + w, 1.0))
     } else {
         let h = img_aspect / rect_aspect;
-        let y0 = (1.0 - h) * 0.3;
+        let y0 = (1.0 - h) * 0.20;
         Rect::from_min_max(pos2(0.0, y0), pos2(1.0, y0 + h))
     };
+    let (opacity, brightness) = if p().dark { (1.0, 0.62) } else { (0.35, 1.0) };
     let smooth = |e0: f32, e1: f32, x: f32| {
         let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -197,14 +206,13 @@ fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
         let ty = j as f32 / rows as f32;
         for i in 0..=cols {
             let tx = i as f32 / cols as f32;
-            let down = 1.0 - smooth(0.35, 1.0, ty);
-            let side = smooth(0.0, 0.22, tx) * (1.0 - smooth(0.78, 1.0, tx));
-            let a = down * (0.35 + 0.65 * side) * art.fade;
-            let k = 0.62; // darkening so white text stays readable on bright art
+            let down = 1.0 - smooth(0.32, 1.0, ty);
+            let side = smooth(0.0, 0.18, tx) * (1.0 - smooth(0.82, 1.0, tx));
+            let a = down * side * art.fade * opacity;
             let c = Color32::from_rgba_premultiplied(
-                (255.0 * a * k) as u8,
-                (255.0 * a * k) as u8,
-                (255.0 * a * k) as u8,
+                (255.0 * a * brightness) as u8,
+                (255.0 * a * brightness) as u8,
+                (255.0 * a * brightness) as u8,
                 (255.0 * a) as u8,
             );
             mesh.vertices.push(egui::epaint::Vertex {
@@ -235,24 +243,31 @@ fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
 }
 
 /// Title, details and controls for the featured game, over the page's backdrop artwork.
-fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool) {
-    let r = block(ui, 232.0).shrink2(vec2(SIDE, 0.0));
-    let max_width = (r.width() - 64.0).min(900.0);
-    let mut size = 52.0;
+fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool, room: f32) {
+    let pal = p();
+    let max_width = (ui.available_width() - SIDE * 2.0 - 64.0).clamp(280.0, 900.0);
+    let mut size = egui::lerp(42.0..=52.0, room);
     let title = loop {
-        let galley = ui.painter().layout(
+        let mut job = egui::text::LayoutJob::simple(
             g.display_title().to_string(),
             theme::heading(size),
-            Color32::WHITE,
+            pal.text,
             max_width,
         );
+        job.halign = egui::Align::Center;
+        let galley = ui.painter().layout_job(job);
         if galley.size().y <= 112.0 || size <= 24.0 {
             break galley;
         }
         size -= 4.0;
     };
-    let title_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 62.0), title.size());
-    ui.painter().galley(title_rect.min, title, Color32::WHITE);
+    let title_row = block(ui, title.size().y);
+    let title_rect = Rect::from_center_size(title_row.center(), title.size());
+    ui.painter().galley(
+        pos2(title_row.center().x, title_rect.top()),
+        title,
+        pal.text,
+    );
     let title_response = ui.interact(title_rect, egui::Id::new("hero_title"), Sense::click());
     if title_response.clicked() {
         app.actions.push(Action::Goto(Page::Details(g.id)));
@@ -266,15 +281,17 @@ fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool) {
     if g.total_playtime() > 0 {
         meta.push(format!("{} total", human_duration(g.total_playtime())));
     }
+    ui.add_space(egui::lerp(8.0..=18.0, room));
+    let meta_row = block(ui, 20.0);
     ui.painter().text(
-        pos2(r.center().x, r.top() + 128.0),
+        meta_row.center(),
         Align2::CENTER_CENTER,
         meta.join("  ·  "),
         FontId::proportional(14.0),
-        Color32::from_gray(225),
+        pal.text,
     );
-    let buttons =
-        Rect::from_center_size(pos2(r.center().x, r.bottom() - 53.0), vec2(r.width(), 54.0));
+    ui.add_space(egui::lerp(10.0..=16.0, room));
+    let buttons = block(ui, 54.0);
     hero_buttons(app, ui, buttons, g, t, amb);
 }
 
@@ -301,10 +318,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         .drag_to_scroll(false)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
             let origin = ui.next_widget_position();
             let full_w = ui.available_width();
-            let cx = origin.x + full_w / 2.0;
             let (_, head, sub) = greeting_for(chrono::Local::now().hour(), &name);
 
             if visible.is_empty() {
@@ -315,16 +331,22 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 return;
             }
 
-            // the featured game's artwork sits behind the whole top of the page and fades away;
+            let height = viewport.height();
+            let room = ((height - 600.0) / 460.0).clamp(0.0, 1.0);
+            // The hero uses explicit spacing so its anchors follow the viewport on resize.
+            let item_gap = ui.spacing().item_spacing.y;
+            ui.spacing_mut().item_spacing.y = 0.0;
+
+            // The featured game's artwork sits behind the whole top of the page and fades away;
             // its mesh is filled in once the hero's height is known
             let backdrop = ui.painter().add(egui::Shape::Noop);
-            ui.add_space(TOP_PAD + 4.0);
+            ui.add_space(TOP_PAD + egui::lerp(6.0..=44.0, room));
             // headline
-            let r = block(ui, 56.0);
+            let r = block(ui, egui::lerp(48.0..=56.0, room));
             let inner = Rect::from_center_size(r.center(), vec2(full_w - SIDE * 2.0, r.height()));
             headline(ui, inner, &head, age, pal.text);
             // sub-line
-            let r = block(ui, 24.0);
+            let r = block(ui, egui::lerp(20.0..=24.0, room));
             let a = (((age - 0.7) / 0.5).clamp(0.0, 1.0) * 255.0) as u8;
             ui.painter().text(
                 r.center() + vec2(0.0, (1.0 - a as f32 / 255.0) * 10.0),
@@ -340,17 +362,14 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 .and_then(|id| games.iter().find(|g| g.id == id))
                 .or_else(|| visible.first().copied());
             let Some(g) = hero else { return };
-            ui.add_space(12.0);
-            game_hero(app, ui, g, now_t as f32, amb);
-            if let Some(art) = app.background(&ctx, g).or_else(|| app.cover(&ctx, g)) {
-                let bottom = ui.next_widget_position().y + 24.0;
-                let rect = Rect::from_min_max(origin, pos2(origin.x + full_w, bottom));
-                ui.painter().set(backdrop, backdrop_shape(rect, &art));
-            }
-
+            ui.add_space(egui::lerp(16.0..=34.0, room));
+            game_hero(app, ui, g, now_t as f32, amb, room);
             // ---- stats
-            ui.add_space(24.0);
-            stats_row(ui, &visible, full_w, age);
+            let stats_h = egui::lerp(66.0..=74.0, room);
+            let stats_top = origin.y + (height - stats_h) / 2.0;
+            ui.add_space((stats_top - ui.next_widget_position().y).max(18.0));
+            let stats_rect = block(ui, stats_h);
+            stats_row(ui, &visible, stats_rect, age);
 
             // ---- continue playing: three flat cards, never the hero itself
             let mut recent: Vec<&Game> = visible
@@ -359,28 +378,44 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 .filter(|x| x.id != g.id && x.last_played.is_some() && x.is_available())
                 .collect();
             recent.sort_by_key(|x| std::cmp::Reverse(x.last_played));
-            let cont: Vec<&Game> = recent.iter().take(3).copied().collect();
+            let cont = &recent[..recent.len().min(3)];
+            let mut backdrop_bottom = ui.next_widget_position().y + 24.0;
             if !cont.is_empty() {
-                ui.add_space(26.0);
+                let cw = ((full_w - SIDE * 2.0 - CONTINUE_GAP * 2.0) / 3.0)
+                    .min(egui::lerp(178.0..=352.0, room));
+                let card_size = vec2(cw, cw * 9.0 / 16.0);
+                let label_gap = egui::lerp(12.0..=24.0, room);
+                let bottom_pad = egui::lerp(22.0..=38.0, room);
+                let shelf_h = SECTION_LABEL_H + label_gap + card_size.y + CONTINUE_CAPTION_H;
+                let shelf_top = origin.y + height - bottom_pad - shelf_h;
+                ui.add_space((shelf_top - ui.next_widget_position().y).max(22.0));
                 section_label(ui, "Continue playing");
-                ui.add_space(20.0);
-                continue_row(app, ui, &cont, full_w, cx);
+                ui.add_space(label_gap);
+                backdrop_bottom = ui.next_widget_position().y;
+                continue_row(app, ui, cont, card_size);
             }
-
+            let backdrop_rect =
+                Rect::from_min_max(origin, pos2(origin.x + full_w, backdrop_bottom));
+            if ui.is_rect_visible(backdrop_rect) {
+                if let Some(art) = app.background(&ctx, g).or_else(|| app.cover(&ctx, g)) {
+                    ui.painter()
+                        .set(backdrop, backdrop_shape(backdrop_rect, &art));
+                }
+            }
             // ---- everything else, most recently played first
-            let shown: Vec<i64> = std::iter::once(g.id)
-                .chain(cont.iter().map(|x| x.id))
-                .collect();
             let mut rest: Vec<&Game> = visible
                 .iter()
                 .copied()
-                .filter(|x| !shown.contains(&x.id))
+                .filter(|x| x.id != g.id && !cont.iter().any(|card| x.id == card.id))
                 .collect();
             rest.sort_by_key(|x| std::cmp::Reverse((x.last_played.unwrap_or(0), x.added_at)));
             if !rest.is_empty() {
-                ui.add_space(50.0);
+                // The shelf fills the first screen; leave a normal section gap before the grid.
+                let below_fold = origin.y + height + 12.0;
+                ui.add_space((below_fold - ui.next_widget_position().y).max(32.0));
                 section_label(ui, "Recently played");
                 ui.add_space(22.0);
+                ui.spacing_mut().item_spacing.y = item_gap;
                 let gap = 20.0;
                 let avail = full_w - SIDE * 2.0;
                 let target = 150.0 * app.settings.read().card_size.clamp(0.7, 1.5);
@@ -408,7 +443,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
 
 fn section_label(ui: &mut Ui, text: &str) {
     let pal = p();
-    let r = block(ui, 16.0);
+    let r = block(ui, SECTION_LABEL_H);
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
@@ -418,7 +453,7 @@ fn section_label(ui: &mut Ui, text: &str) {
     );
 }
 
-fn stats_row(ui: &mut Ui, visible: &[&Game], full_w: f32, age: f32) {
+fn stats_row(ui: &mut Ui, visible: &[&Game], r: Rect, age: f32) {
     let pal = p();
     let total_play: i64 = visible.iter().map(|g| g.total_playtime()).sum();
     let storage: u64 = visible.iter().map(|g| g.size_bytes()).sum();
@@ -445,8 +480,7 @@ fn stats_row(ui: &mut Ui, visible: &[&Game], full_w: f32, age: f32) {
             "Storage used",
         ),
     ];
-    let r = block(ui, 74.0);
-    let width = (full_w - SIDE * 2.0).min(900.0);
+    let width = (r.width() - SIDE * 2.0).min(900.0);
     let col_w = width / items.len() as f32;
     let left = r.center().x - width / 2.0;
     for (i, (v, l)) in items.into_iter().enumerate() {
@@ -569,18 +603,17 @@ fn hero_buttons(app: &mut App, ui: &mut Ui, r: Rect, g: &Game, t: f32, amb: bool
     resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
-fn continue_row(app: &mut App, ui: &mut Ui, cont: &[&Game], full_w: f32, cx: f32) {
+fn continue_row(app: &mut App, ui: &mut Ui, cont: &[&Game], card_size: egui::Vec2) {
     let pal = p();
     let ctx = ui.ctx().clone();
-    let gap = 24.0;
-    let cw = ((full_w - SIDE * 2.0 - gap * 2.0) / 3.0).clamp(180.0, 352.0);
-    let ch = cw * 9.0 / 16.0;
-    let total = cw * cont.len() as f32 + gap * (cont.len() as f32 - 1.0);
-    let r = block(ui, ch + 62.0);
-    let left = cx - total / 2.0;
+    let cw = card_size.x;
+    let ch = card_size.y;
+    let total = cw * cont.len() as f32 + CONTINUE_GAP * (cont.len() as f32 - 1.0);
+    let r = block(ui, ch + CONTINUE_CAPTION_H);
+    let left = r.center().x - total / 2.0;
     for (i, g) in cont.iter().enumerate() {
-        let x = left + (cw + gap) * i as f32;
-        let card = Rect::from_min_size(pos2(x, r.top() + 14.0), vec2(cw, ch + 48.0));
+        let x = left + (cw + CONTINUE_GAP) * i as f32;
+        let card = Rect::from_min_size(pos2(x, r.top()), vec2(cw, r.height()));
         if !ui.is_rect_visible(card) {
             continue;
         }
