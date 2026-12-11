@@ -20,6 +20,8 @@ pub struct Palette {
     pub dim: Color32,
     pub faint: Color32,
     pub accent: Color32,
+    /// Second colour of the accent gradient (Play buttons, marks).
+    pub accent2: Color32,
     pub accent_text: Color32, // text drawn on top of accent
     pub ok: Color32,
     pub warn: Color32,
@@ -28,29 +30,69 @@ pub struct Palette {
 
 pub const ACCENTS: [(&str, Color32); 7] = [
     ("Signal", Color32::from_rgb(0xF2, 0xA9, 0x3B)),
-    ("Ember", Color32::from_rgb(0xF2, 0x6B, 0x4F)),
-    ("Lagoon", Color32::from_rgb(0x2F, 0xC4, 0xB2)),
-    ("Tide", Color32::from_rgb(0x4F, 0x9D, 0xF2)),
-    ("Orchid", Color32::from_rgb(0xB5, 0x7B, 0xF2)),
-    ("Moss", Color32::from_rgb(0x8F, 0xCF, 0x5B)),
-    ("Rose", Color32::from_rgb(0xF2, 0x6B, 0xA6)),
+    ("Ember", Color32::from_rgb(0xFF, 0x8A, 0x4C)),
+    ("Mint", Color32::from_rgb(0x5E, 0xEA, 0xD4)),
+    ("Tide", Color32::from_rgb(0x6E, 0xA8, 0xFF)),
+    ("Orchid", Color32::from_rgb(0xC0, 0x84, 0xFC)),
+    ("Lime", Color32::from_rgb(0xC6, 0xF4, 0x32)),
+    ("Rose", Color32::from_rgb(0xFB, 0x71, 0x85)),
 ];
+
+/// The second colour of each accent's gradient, same order as `ACCENTS`.
+pub const ACCENTS2: [Color32; 7] = [
+    Color32::from_rgb(0xFF, 0x7A, 0x45),
+    Color32::from_rgb(0xFF, 0x4D, 0x6D),
+    Color32::from_rgb(0xA3, 0xE6, 0x35),
+    Color32::from_rgb(0xA7, 0x8B, 0xFA),
+    Color32::from_rgb(0xF4, 0x72, 0xB6),
+    Color32::from_rgb(0x4A, 0xDE, 0x80),
+    Color32::from_rgb(0xFB, 0xBF, 0x24),
+];
+
+/// The palette for the user's settings, honouring a valid custom hex accent.
+pub fn palette_for(s: &stowaway_core::config::Settings) -> Palette {
+    let mut pal = palette(s.theme, s.accent, s.glass_clarity);
+    if let Some(c) = custom_accent(&s.accent_hex) {
+        pal.accent = c;
+        let l = stowaway_core::logo::Rgb {
+            r: c.r(),
+            g: c.g(),
+            b: c.b(),
+        }
+        .mix(
+            stowaway_core::logo::Rgb {
+                r: 255,
+                g: 255,
+                b: 255,
+            },
+            0.25,
+        );
+        pal.accent2 = Color32::from_rgb(l.r, l.g, l.b);
+    }
+    pal
+}
+
+pub fn custom_accent(hex: &str) -> Option<Color32> {
+    stowaway_core::logo::Rgb::parse_hex(hex).map(|c| Color32::from_rgb(c.r, c.g, c.b))
+}
 
 pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
     let accent = ACCENTS[accent_ix.min(ACCENTS.len() - 1)].1;
+    let accent2 = ACCENTS2[accent_ix.min(ACCENTS2.len() - 1)];
     match theme {
         Theme::Dark => Palette {
             dark: true,
             glass: false,
-            bg0: Color32::from_rgb(0x14, 0x16, 0x1C),
-            bg1: Color32::from_rgb(0x1A, 0x1D, 0x25),
-            bg2: Color32::from_rgb(0x1D, 0x20, 0x29),
+            bg0: Color32::from_rgb(0x0B, 0x0D, 0x13),
+            bg1: Color32::from_rgb(0x10, 0x13, 0x1B),
+            bg2: Color32::from_rgb(0x15, 0x19, 0x24),
             bg3: Color32::from_rgb(0x2A, 0x2F, 0x3D),
-            line: Color32::from_rgb(0x2D, 0x31, 0x3D),
-            text: Color32::from_rgb(0xEC, 0xEE, 0xF4),
-            dim: Color32::from_rgb(0x9A, 0xA1, 0xB4),
-            faint: Color32::from_rgb(0x6E, 0x74, 0x88),
+            line: Color32::from_rgb(0x25, 0x29, 0x34),
+            text: Color32::from_rgb(0xF1, 0xF3, 0xF9),
+            dim: Color32::from_rgb(0x9A, 0xA3, 0xB8),
+            faint: Color32::from_rgb(0x6E, 0x76, 0x8C),
             accent,
+            accent2,
             accent_text: Color32::from_rgb(0x10, 0x12, 0x18),
             ok: Color32::from_rgb(0x5C, 0xD6, 0x8A),
             warn: Color32::from_rgb(0xF2, 0xC2, 0x4B),
@@ -59,16 +101,17 @@ pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
         Theme::Light => Palette {
             dark: false,
             glass: false,
-            bg0: Color32::from_rgb(0xEC, 0xEE, 0xF3),
-            bg1: Color32::from_rgb(0xE3, 0xE6, 0xED),
+            bg0: Color32::from_rgb(0xF3, 0xF1, 0xEC),
+            bg1: Color32::from_rgb(0xEA, 0xE8, 0xE2),
             bg2: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-            bg3: Color32::from_rgb(0xDF, 0xE2, 0xEA),
-            line: Color32::from_rgb(0xD3, 0xD7, 0xE1),
-            text: Color32::from_rgb(0x16, 0x18, 0x1F),
-            dim: Color32::from_rgb(0x55, 0x5B, 0x6E),
-            faint: Color32::from_rgb(0x8A, 0x90, 0xA2),
-            accent: darken(accent, 0.12),
-            accent_text: Color32::WHITE,
+            bg3: Color32::from_rgb(0xE2, 0xDF, 0xD8),
+            line: Color32::from_rgb(0xD9, 0xD7, 0xD1),
+            text: Color32::from_rgb(0x15, 0x17, 0x1C),
+            dim: Color32::from_rgb(0x5A, 0x5F, 0x6B),
+            faint: Color32::from_rgb(0x8A, 0x8E, 0x99),
+            accent,
+            accent2,
+            accent_text: Color32::from_rgb(0x0B, 0x0D, 0x13),
             ok: Color32::from_rgb(0x1E, 0x9E, 0x57),
             warn: Color32::from_rgb(0xB9, 0x82, 0x0A),
             danger: Color32::from_rgb(0xC8, 0x3A, 0x3A),
@@ -90,6 +133,7 @@ pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
                 dim: Color32::from_rgb(0xC0, 0xC6, 0xD6),
                 faint: Color32::from_rgb(0x93, 0x9A, 0xAE),
                 accent,
+                accent2,
                 accent_text: Color32::from_rgb(0x10, 0x12, 0x18),
                 ok: Color32::from_rgb(0x5C, 0xD6, 0x8A),
                 warn: Color32::from_rgb(0xF2, 0xC2, 0x4B),
@@ -99,9 +143,20 @@ pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
     }
 }
 
+#[allow(dead_code)]
 pub fn darken(c: Color32, f: f32) -> Color32 {
     let m = |v: u8| (v as f32 * (1.0 - f)) as u8;
     Color32::from_rgb(m(c.r()), m(c.g()), m(c.b()))
+}
+
+/// A faint wash of the text colour over the page, as an opaque colour (`t` is the strength 0..1).
+/// Translucent fills render brighter than expected on the transparent window, so chrome uses this.
+pub fn wash(t: f32) -> Color32 {
+    let pal = p();
+    if pal.glass {
+        return with_alpha(pal.text, (t * 255.0 * 0.6) as u8);
+    }
+    mix(solid(pal.bg0, 255), solid(pal.text, 255), t)
 }
 
 pub fn with_alpha(c: Color32, a: u8) -> Color32 {

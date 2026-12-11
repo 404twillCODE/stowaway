@@ -123,6 +123,18 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
         if r.clicked() {
             bp_play(app);
         }
+        // facts about the selected game (only what the library really knows)
+        let facts = [
+            ("PLAYTIME", if g.total_playtime() > 0 { stowaway_core::util::human_duration(g.total_playtime()) } else { "—".into() }),
+            ("LAST PLAYED", g.last_played.map(super::common::rel_time).unwrap_or_else(|| "Never".into())),
+            ("INSTALL SIZE", if g.size_bytes() > 0 { stowaway_core::util::human_bytes(g.size_bytes()) } else { "—".into() }),
+            ("PLATFORM", g.primary_platform().label().to_string()),
+        ];
+        for (i, (k, v)) in facts.iter().enumerate() {
+            let x = full.left() + 82.0 + i as f32 * 190.0;
+            ui.painter().text(pos2(x, full.top() + 296.0), Align2::LEFT_TOP, *k, FontId::proportional(12.0), pal.faint);
+            ui.painter().text(pos2(x, full.top() + 316.0), Align2::LEFT_TOP, v, theme::heading(24.0), pal.text);
+        }
         // carousel
         let card_w = 190.0;
         let gap = 22.0;

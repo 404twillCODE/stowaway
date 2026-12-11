@@ -36,12 +36,7 @@ pub fn finish(app: &mut App, ctx: &egui::Context, scan_now: bool) {
 
 fn apply_now(app: &App, ctx: &egui::Context) {
     let s = app.settings.read().clone();
-    theme::apply(
-        ctx,
-        theme::palette(s.theme, s.accent, s.glass_clarity),
-        s.reduce_motion,
-        s.ui_scale,
-    );
+    theme::apply(ctx, theme::palette_for(&s), s.reduce_motion, s.ui_scale);
 }
 
 fn theme_card(ui: &mut Ui, app: &mut App, which: Theme, name: &str, sub: &str) {
@@ -144,7 +139,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let step = app.ui.setup.as_ref().map_or(0, |s| s.step);
     let full = ui.max_rect();
     let width = 640.0_f32.min(full.width() - 40.0);
-    let top = ((full.height() - 560.0) * 0.4).max(16.0);
+    let top = ((full.height() - 560.0) * 0.4).max(76.0);
     let rect = Rect::from_min_size(
         pos2(full.center().x - width / 2.0, full.top() + top),
         vec2(width, full.height() - top),
@@ -216,7 +211,11 @@ fn choose_look(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
                     .circle_stroke(r.center(), 14.0, Stroke::new(2.0, pal.text));
             }
             if resp.on_hover_text(*name).clicked() {
-                app.settings.write().accent = i;
+                {
+                    let mut st = app.settings.write();
+                    st.accent = i;
+                    st.accent_hex.clear();
+                }
                 apply_now(app, ctx);
             }
         }

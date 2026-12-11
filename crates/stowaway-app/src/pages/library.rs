@@ -11,31 +11,21 @@ use stowaway_core::model::*;
 
 pub fn ui(app: &mut App, ui: &mut Ui) {
     let pal = p();
+    let more_id = egui::Id::new("lib_more");
     egui::Frame::new()
         .inner_margin(egui::Margin {
             left: 28,
             right: 28,
-            top: 8,
+            top: crate::chrome::TOP_PAD as i8,
             bottom: 0,
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Library")
-                        .font(theme::heading(30.0))
+                        .font(theme::heading(34.0))
                         .color(pal.text),
                 );
-                ui.label(w::dim(format!(
-                    "{} of {} games",
-                    app.view.len(),
-                    app.games
-                        .iter()
-                        .filter(|g| g
-                            .installs
-                            .iter()
-                            .any(|i| i.status == InstallStatus::Confirmed))
-                        .count()
-                )));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if w::accent_button(ui, "Add game", Some(Icon::Plus), true).clicked() {
                         app.dialog = Dialog::AddGame {
@@ -44,24 +34,22 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                             args: String::new(),
                         };
                     }
-                    ui.add_space(8.0);
-                    let mut vm = app.settings.read().view_mode;
-                    for (m, ic, tip) in [
-                        (ViewMode::Compact, Icon::Compact, "Compact list"),
-                        (ViewMode::List, Icon::List, "List"),
-                        (ViewMode::Grid, Icon::Grid, "Grid"),
-                    ] {
-                        if w::icon_button(ui, ic, tip, vm == m).clicked() {
-                            vm = m;
-                            app.settings.write().view_mode = m;
-                            app.actions.push(Action::SaveSettings);
-                        }
-                    }
                 });
             });
-            ui.add_space(8.0);
-            filter_bar(app, ui);
-            ui.add_space(8.0);
+            ui.add_space(14.0);
+            platform_switch(app, ui);
+            ui.add_space(14.0);
+            let mut more = ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(more_id))
+                .unwrap_or(false);
+            sort_row(app, ui, &mut more);
+            ui.ctx().data_mut(|d| d.insert_temp(more_id, more));
+            if more {
+                ui.add_space(10.0);
+                filter_bar(app, ui);
+            }
+            ui.add_space(10.0);
         });
 
     if app.view.is_empty() {
@@ -96,15 +84,18 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let mode = app.settings.read().view_mode;
     let games = app.games.clone();
     let view = app.view.clone();
-    let pad = 28.0;
+    let pad = 40.0;
     match mode {
         ViewMode::Grid => {
-            let card_w = 170.0 * app.settings.read().card_size.clamp(0.7, 1.5);
-            let gap = 16.0;
+            let gap = 20.0;
             let avail = ui.available_width() - pad * 2.0;
-            let cols = (((avail + gap) / (card_w + gap)).floor() as usize).max(1);
+            let cols = if avail > 1000.0 {
+                6
+            } else {
+                (((avail + gap) / (150.0 + gap)).floor() as usize).max(2)
+            };
             let cw = (avail - gap * (cols as f32 - 1.0)) / cols as f32;
-            let row_h = cw * 1.5 + 50.0 + gap;
+            let row_h = cw * 1.5 + 50.0 + gap + 10.0;
             let real_rows = view.len().div_ceil(cols);
             // one extra empty row so the last games can scroll clear of the floating dock
             let rows = real_rows + 1;
@@ -155,77 +146,138 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn platform_switch(app: &mut App, ui: &mut Ui) {
+    let pal = p();
+    let mut plats: Vec<Platform> = app
+        .games
+        .iter()
+        .flat_map(|g| {
+            g.installs
+                .iter()
+                .filter(|i| i.status == InstallStatus::Confirmed)
+                .map(|i| i.platform)
+        })
+        .collect();
+    plats.sort_by_key(|p| p.label());
+    plats.dedup();
+    if app.filters.platform.is_some_and(|f| !plats.contains(&f)) {
+        // the filtered platform no longer has games: fall back to All
+        app.filters.platform = None;
+        app.view_dirty = true;
+    }
+    let mut items: Vec<(Option<Platform>, String)> = vec![(None, "All".into())];
+    items.extend(plats.into_iter().map(|p| (Some(p), p.label().to_string())));
+    let font = theme::heading(14.0);
+    let widths: Vec<f32> = items
+        .iter()
+        .map(|(_, l)| {
+            ui.painter()
+                .layout_no_wrap(l.clone(), font.clone(), pal.text)
+                .size()
+                .x
+                + 34.0
+        })
+        .collect();
+    let max_w = ui.available_width();
+    let raw: f32 = widths.iter().sum::<f32>() + 8.0;
+    let fit = (max_w / raw).min(1.0);
+    let widths: Vec<f32> = widths.iter().map(|w| w * fit).collect();
+    let total = raw * fit;
+    let (outer, _) = ui.allocate_exact_size(vec2(max_w, 46.0), egui::Sense::hover());
+    let mut x = outer.center().x - total.min(max_w) / 2.0;
+    let bar = egui::Rect::from_min_size(egui::pos2(x, outer.top()), vec2(total.min(max_w), 46.0));
+    ui.painter()
+        .rect_filled(bar, egui::CornerRadius::same(23), theme::wash(0.071));
+    x += 4.0;
+    let cur = items
+        .iter()
+        .position(|(p, _)| *p == app.filters.platform)
+        .unwrap_or(0);
+    let tx: f32 = x + widths[..cur].iter().sum::<f32>();
+    let ix = theme::anim_to(ui.ctx(), egui::Id::new("lib_seg_x"), tx, 0.3);
+    let iw = theme::anim_to(ui.ctx(), egui::Id::new("lib_seg_w"), widths[cur], 0.3);
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(egui::pos2(ix, outer.top() + 4.0), vec2(iw, 38.0)),
+        egui::CornerRadius::same(19),
+        pal.text,
+    );
+    let mut dirty = false;
+    for (i, ((pl, label), wd)) in items.iter().zip(&widths).enumerate() {
+        let r = egui::Rect::from_min_size(egui::pos2(x, outer.top() + 4.0), vec2(*wd, 38.0));
+        let resp = ui.interact(r, egui::Id::new(("seg", i)), egui::Sense::click());
+        let on = i == cur;
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            if on {
+                pal.bg0
+            } else if resp.hovered() {
+                pal.text
+            } else {
+                pal.dim
+            },
+        );
+        if resp.clicked() && !on {
+            app.filters.platform = *pl;
+            dirty = true;
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        x += wd;
+    }
+    if dirty {
+        app.view_dirty = true;
+    }
+}
+
+fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
+    let mut dirty = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        ui.label(w::dim("Sort by"));
+        for (k, l) in [
+            (SortKey::LastPlayed, "Recently played"),
+            (SortKey::Playtime, "Most played"),
+            (SortKey::Alpha, "A to Z"),
+            (SortKey::Added, "Recently added"),
+        ] {
+            if w::chip(ui, l, app.sort == k).clicked() && app.sort != k {
+                app.sort = k;
+                app.sort_desc = false;
+                dirty = true;
+            }
+        }
+        ui.add_space(8.0);
+        if w::chip(ui, if *more { "Less" } else { "More" }, *more).clicked() {
+            *more = !*more;
+        }
+        if app.filters.active() && w::ghost_button(ui, "Reset", Some(Icon::Close)).clicked() {
+            app.filters = Default::default();
+            dirty = true;
+        }
+    });
+    if dirty {
+        app.view_dirty = true;
+    }
+}
+
 fn filter_bar(app: &mut App, ui: &mut Ui) {
     let mut dirty = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        // sort
-        egui::ComboBox::from_id_salt("sort")
-            .selected_text(format!("Sort: {}", app.sort.label()))
-            .width(170.0)
-            .show_ui(ui, |ui| {
-                for k in SortKey::ALL {
-                    if ui.selectable_value(&mut app.sort, k, k.label()).changed() {
-                        app.sort_desc = false;
-                        dirty = true;
-                    }
-                }
-            });
-        let natural_desc = !matches!(app.sort, SortKey::Alpha);
-        let shown_desc = natural_desc != app.sort_desc;
-        if w::ghost_button(
-            ui,
-            if shown_desc {
-                "Descending"
-            } else {
-                "Ascending"
-            },
-            Some(Icon::Chevron),
-        )
-        .clicked()
-        {
-            app.sort_desc = !app.sort_desc;
-            dirty = true;
+        let mut vm = app.settings.read().view_mode;
+        for (m, ic, tip) in [
+            (ViewMode::Grid, Icon::Grid, "Grid"),
+            (ViewMode::List, Icon::List, "List"),
+            (ViewMode::Compact, Icon::Compact, "Compact list"),
+        ] {
+            if w::icon_button(ui, ic, tip, vm == m).clicked() {
+                vm = m;
+                app.settings.write().view_mode = m;
+                app.actions.push(Action::SaveSettings);
+            }
         }
-        // platform
-        let mut plats: Vec<Platform> = app
-            .games
-            .iter()
-            .flat_map(|g| {
-                g.installs
-                    .iter()
-                    .filter(|i| i.status == InstallStatus::Confirmed)
-                    .map(|i| i.platform)
-            })
-            .collect();
-        plats.sort_by_key(|p| p.label());
-        plats.dedup();
-        egui::ComboBox::from_id_salt("plat")
-            .selected_text(
-                app.filters
-                    .platform
-                    .map(|p| p.label().to_string())
-                    .unwrap_or_else(|| "All platforms".into()),
-            )
-            .width(160.0)
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(app.filters.platform.is_none(), "All platforms")
-                    .clicked()
-                {
-                    app.filters.platform = None;
-                    dirty = true;
-                }
-                for pl in plats {
-                    if ui
-                        .selectable_label(app.filters.platform == Some(pl), pl.label())
-                        .clicked()
-                    {
-                        app.filters.platform = Some(pl);
-                        dirty = true;
-                    }
-                }
-            });
         // genre
         let mut genres: Vec<String> = app.games.iter().flat_map(|g| g.genres.clone()).collect();
         genres.sort();

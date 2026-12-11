@@ -103,11 +103,16 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let hover_t = theme::anim(&ctx, resp.id.with("h"), resp.hovered(), 0.16);
-    let lift = hover_t * 4.0;
-    let cover_rect = Rect::from_min_size(rect.min, vec2(width, cover_h))
-        .expand2(vec2(lift * 0.6, lift))
-        .translate(vec2(0.0, -lift * 0.4));
+    let hover_t = theme::anim(
+        &ctx,
+        resp.id.with("h"),
+        ui.rect_contains_pointer(rect),
+        0.16,
+    );
+    // the whole card rises on hover (no tilt, no growth)
+    let lift = hover_t * 10.0;
+    let cover_rect =
+        Rect::from_min_size(rect.min, vec2(width, cover_h)).translate(vec2(0.0, -lift));
     let rs = app.run_state(g.id);
     let available = g.is_available();
     let r = CornerRadius::same(8);
@@ -230,7 +235,7 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
     }
     // title + meta under the cover
     let title_rect = Rect::from_min_size(
-        pos2(rect.left() + 2.0, rect.top() + cover_h + 9.0),
+        pos2(rect.left() + 2.0, rect.top() + cover_h + 9.0 - lift),
         vec2(width - 4.0, 18.0),
     );
     w::paint_text_fit(
@@ -249,7 +254,7 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
     w::paint_text_fit(
         painter,
         Rect::from_min_size(
-            pos2(rect.left() + 2.0, rect.top() + cover_h + 28.0),
+            pos2(rect.left() + 2.0, rect.top() + cover_h + 28.0 - lift),
             vec2(width - 4.0, 16.0),
         ),
         &sub,
@@ -305,22 +310,29 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
         let pr = Rect::from_center_size(
             pos2(
                 cover_rect.center().x,
-                cover_rect.bottom() - 34.0 + (1.0 - hover_t) * 8.0,
+                cover_rect.bottom() - 40.0 + (1.0 - hover_t) * 8.0,
             ),
-            vec2(46.0, 46.0),
+            vec2(76.0, 36.0),
         );
         let presp = ui.interact(pr, resp.id.with("play"), Sense::click());
         let ph = theme::anim(&ctx, presp.id.with("h"), presp.hovered(), 0.1);
-        let col = theme::mix(pal.accent, Color32::WHITE, ph * 0.25);
-        ui.painter().circle_filled(
-            pr.center(),
-            23.0 + ph * 2.0,
-            with_alpha(col, (255.0 * hover_t) as u8),
+        let pr2 = pr.expand(2.5 * ph);
+        ui.painter().rect_filled(
+            pr2,
+            CornerRadius::same(18),
+            with_alpha(pal.accent, (255.0 * hover_t) as u8),
         );
         crate::icons::paint(
             ui.painter(),
-            Rect::from_center_size(pr.center() + vec2(1.5, 0.0), vec2(20.0, 20.0)),
+            Rect::from_center_size(pr2.center() - vec2(15.0, 0.0), vec2(13.0, 13.0)),
             Icon::Play,
+            with_alpha(pal.accent_text, (255.0 * hover_t) as u8),
+        );
+        ui.painter().text(
+            pr2.center() + vec2(8.0, 0.0),
+            Align2::CENTER_CENTER,
+            "Play",
+            theme::heading(13.5),
             with_alpha(pal.accent_text, (255.0 * hover_t) as u8),
         );
         play_clicked = presp.clicked();
@@ -556,6 +568,7 @@ pub fn game_row(app: &mut App, ui: &mut Ui, g: &Game, compact: bool, zebra: bool
 }
 
 /// Section row with a title and a horizontally scrolling strip of cards.
+#[allow(dead_code)]
 pub fn card_strip(
     app: &mut App,
     ui: &mut Ui,

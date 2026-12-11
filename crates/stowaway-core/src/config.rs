@@ -91,6 +91,10 @@ pub struct Settings {
     pub glass_clarity: f32,
     /// Whether the guided first-run setup (theme + library search) has been completed.
     pub setup_done: bool,
+    /// Name used in the Home greeting; empty means the Windows account name.
+    pub display_name: String,
+    /// Optional custom accent as hex (`#RRGGBB`); overrides `accent` when valid.
+    pub accent_hex: String,
 }
 
 impl Default for Settings {
@@ -124,6 +128,8 @@ impl Default for Settings {
             first_run_done: false,
             glass_clarity: 0.5,
             setup_done: false,
+            display_name: String::new(),
+            accent_hex: String::new(),
         }
     }
 }

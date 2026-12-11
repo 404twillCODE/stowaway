@@ -34,7 +34,7 @@ pub fn ui(app: &mut App, ui: &mut Ui, id: i64) {
                 .inner_margin(egui::Margin {
                     left: 28,
                     right: 28,
-                    top: 8,
+                    top: crate::chrome::TOP_PAD as i8,
                     bottom: 120,
                 })
                 .show(ui, |ui| {

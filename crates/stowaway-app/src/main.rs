@@ -3,6 +3,7 @@
 mod app;
 mod art;
 mod backend;
+mod brand;
 mod chrome;
 mod discord;
 mod icons;
@@ -134,6 +135,14 @@ fn main() -> eframe::Result {
         if let Some((w, h)) = env.split_once('x') {
             if let (Ok(w), Ok(h)) = (w.parse::<f32>(), h.parse::<f32>()) {
                 vp = vp.with_inner_size([w, h]);
+            }
+        }
+    }
+    if let Ok(env) = std::env::var("STOWAWAY_WINDOW_POS") {
+        // dev/testing aid: "X,Y" of the window's top-left on the virtual desktop
+        if let Some((x, y)) = env.split_once(',') {
+            if let (Ok(x), Ok(y)) = (x.trim().parse::<f32>(), y.trim().parse::<f32>()) {
+                vp = vp.with_position([x, y]);
             }
         }
     }

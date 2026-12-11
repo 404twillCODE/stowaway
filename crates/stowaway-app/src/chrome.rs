@@ -10,8 +10,10 @@ use eframe::egui::{
 };
 use stowaway_core::model::InstallStatus;
 
-/// Height reserved for the dock below the page content.
-pub const DOCK_H: f32 = 84.0;
+/// Space kept clear at the bottom of scrolling pages.
+pub const DOCK_H: f32 = 36.0;
+/// Space reserved at the top of every page for the floating top bar.
+pub const TOP_PAD: f32 = 100.0;
 
 impl App {
     pub fn open_palette(&mut self) {
@@ -27,85 +29,398 @@ impl App {
         self.ui.pal_focus = true;
     }
 
-    pub fn dock(&mut self, ctx: &egui::Context) {
+    /// The floating top bar: brand, the tab pill with the search bar in its middle, and the
+    /// tools + window controls. It fades into the page instead of ending in a hard edge.
+    pub fn top_bar(&mut self, ctx: &egui::Context) {
         let pal = p();
-        let items: [(Icon, &str, Option<Page>); 6] = [
-            (Icon::Home, "Home", Some(Page::Home)),
-            (Icon::Library, "Library", Some(Page::Library)),
-            (Icon::Platforms, "Platforms", Some(Page::Platforms)),
-            (Icon::Search, "Search  (Ctrl+K)", None),
-            (Icon::Stats, "Statistics", Some(Page::Stats)),
-            (Icon::Settings, "Settings", Some(Page::Settings)),
-        ];
-        let (bw, gap, padx) = (46.0, 4.0, 7.0);
-        let total_w = bw * items.len() as f32 + gap * (items.len() as f32 - 1.0) + padx * 2.0;
-        let size = vec2(total_w, bw + padx * 2.0);
         let screen = ctx.screen_rect();
-        let pos = pos2(
-            screen.center().x - size.x / 2.0,
-            screen.bottom() - 22.0 - size.y,
-        );
-        egui::Area::new(egui::Id::new("dock"))
+        let setup = self.ui.setup.is_some();
+        let glass = theme::wash(if pal.dark { 0.05 } else { 0.04 });
+        let glass2 = theme::wash(if pal.dark { 0.09 } else { 0.075 });
+        let top = screen.top();
+        let row_y = top + 14.0;
+        let ph = 46.0;
+
+        // fade: solid at the very top, then dissolving, so scrolled content never meets a hard edge
+        egui::Area::new(egui::Id::new("bar_fade"))
             .order(egui::Order::Middle)
-            .fixed_pos(pos)
+            .fixed_pos(screen.min)
+            .interactable(false)
             .show(ctx, |ui| {
-                let (pill, _) = ui.allocate_exact_size(size, Sense::hover());
-                let painter = ui.painter();
-                painter.add(
-                    egui::epaint::Shadow {
-                        offset: [0, 8],
-                        blur: 24,
-                        spread: 0,
-                        color: Color32::from_black_alpha(if pal.dark { 110 } else { 36 }),
-                    }
-                    .as_shape(pill, CornerRadius::same(30)),
+                let (r, _) =
+                    ui.allocate_exact_size(vec2(screen.width(), TOP_PAD + 12.0), Sense::hover());
+                let solid_to = r.top() + 48.0;
+                ui.painter().rect_filled(
+                    Rect::from_min_max(r.min, pos2(r.right(), solid_to)),
+                    CornerRadius::ZERO,
+                    pal.bg0,
                 );
-                painter.rect_filled(pill, CornerRadius::same(30), theme::solid(pal.bg2, 235));
-                painter.rect_stroke(
-                    pill,
-                    CornerRadius::same(30),
-                    Stroke::new(1.0, pal.line),
-                    StrokeKind::Inside,
+                w::gradient(
+                    ui.painter(),
+                    Rect::from_min_max(pos2(r.left(), solid_to), r.max),
+                    pal.bg0,
+                    pal.bg0,
+                    theme::veil(pal.bg0, 0),
+                    theme::veil(pal.bg0, 0),
                 );
-                let mut x = pill.left() + padx;
-                for (icon, label, pg) in items {
-                    let r = Rect::from_min_size(pos2(x, pill.top() + padx), vec2(bw, bw));
-                    x += bw + gap;
-                    let id = egui::Id::new(("dock", label));
-                    let resp = ui.interact(r, id, Sense::click());
-                    let hov = theme::anim(ctx, id.with("h"), resp.hovered(), 0.12);
-                    let active = match pg {
-                        Some(pg) => {
-                            std::mem::discriminant(&self.page) == std::mem::discriminant(&pg)
-                                || (pg == Page::Library && matches!(self.page, Page::Details(_)))
-                        }
-                        None => self.ui.pal_open,
-                    };
-                    let act = theme::anim(ctx, id.with("a"), active, 0.18);
-                    let rr = CornerRadius::same(23);
-                    let painter = ui.painter();
-                    painter.rect_filled(
+            });
+
+        egui::Area::new(egui::Id::new("topbar"))
+            .order(egui::Order::Middle)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let bar = Rect::from_min_size(screen.min, vec2(screen.width(), 70.0));
+                ui.allocate_rect(bar, Sense::hover());
+                let drag = ui.interact(bar, egui::Id::new("drag"), Sense::click_and_drag());
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+                }
+                let pill = |ui: &mut egui::Ui, r: Rect| {
+                    ui.painter().rect_filled(r, CornerRadius::same(23), glass);
+                    ui.painter().rect_stroke(
                         r,
-                        rr,
-                        theme::with_alpha(pal.text, (22.0 * hov * (1.0 - act)) as u8),
+                        CornerRadius::same(23),
+                        Stroke::new(1.0, pal.line),
+                        StrokeKind::Inside,
                     );
-                    painter.rect_filled(r, rr, theme::with_alpha(pal.text, (255.0 * act) as u8));
-                    let col = theme::mix(theme::mix(pal.dim, pal.text, hov), pal.bg2, act);
+                };
+
+                // ---- brand
+                let tw = ui
+                    .painter()
+                    .layout_no_wrap("Launched".into(), theme::heading(16.0), pal.text)
+                    .size()
+                    .x;
+                let brand_w = 12.0 + 26.0 + 10.0 + tw + 18.0;
+                let brand =
+                    Rect::from_min_size(pos2(screen.left() + 22.0, row_y), vec2(brand_w, ph));
+                pill(ui, brand);
+                let mark = Rect::from_min_size(
+                    pos2(brand.left() + 12.0, brand.center().y - 13.0),
+                    vec2(26.0, 26.0),
+                );
+                crate::app::paint_logo(ui.painter(), mark, pal.accent);
+                ui.painter().text(
+                    pos2(mark.right() + 10.0, brand.center().y),
+                    Align2::LEFT_CENTER,
+                    "Launched",
+                    theme::heading(16.0),
+                    pal.text,
+                );
+
+                // ---- tools + window controls (right)
+                let n_btn = if setup { 3.0 } else { 5.0 };
+                let tools_w = 12.0 + 38.0 * n_btn + if setup { 0.0 } else { 13.0 };
+                let tools = Rect::from_min_size(
+                    pos2(screen.right() - 22.0 - tools_w, row_y),
+                    vec2(tools_w, ph),
+                );
+                pill(ui, tools);
+                let mut x = tools.left() + 6.0;
+                let cy = tools.center().y;
+                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                let round_btn = |ui: &mut egui::Ui,
+                                 x: &mut f32,
+                                 id: &str,
+                                 icon: Icon,
+                                 tip: &str,
+                                 danger: bool|
+                 -> bool {
+                    let r = Rect::from_center_size(pos2(*x + 19.0, cy), vec2(38.0, 38.0));
+                    *x += 38.0;
+                    let resp = ui.interact(r, egui::Id::new(("tb", id)), Sense::click());
+                    let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.12);
+                    let rr = r.expand(2.0 * t);
+                    ui.painter().circle_filled(
+                        rr.center(),
+                        rr.width() / 2.0,
+                        if danger {
+                            theme::with_alpha(pal.danger, (230.0 * t) as u8)
+                        } else {
+                            theme::with_alpha(glass2, (glass2.a() as f32 * t) as u8)
+                        },
+                    );
+                    let col = if danger && t > 0.5 {
+                        Color32::WHITE
+                    } else {
+                        theme::mix(pal.dim, pal.text, t)
+                    };
                     crate::icons::paint(
-                        painter,
-                        Rect::from_center_size(r.center(), vec2(20.0, 20.0)),
+                        ui.painter(),
+                        Rect::from_center_size(r.center(), vec2(17.0, 17.0)),
                         icon,
                         col,
                     );
-                    if resp.clicked() {
-                        match pg {
-                            Some(pg) => self.actions.push(Action::Goto(pg)),
-                            None => self.open_palette(),
-                        }
-                    }
-                    resp.on_hover_text(label)
+                    let clicked = resp.clicked();
+                    resp.on_hover_text(tip.to_string())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    clicked
+                };
+                if !setup {
+                    let dr = Rect::from_center_size(pos2(x + 19.0, cy), vec2(38.0, 38.0));
+                    if round_btn(
+                        ui,
+                        &mut x,
+                        "disc",
+                        Icon::Discovery,
+                        "Discovery: scan for games",
+                        false,
+                    ) {
+                        self.actions.push(Action::Goto(Page::Discovery));
+                    }
+                    if !self.review.is_empty() {
+                        let bc = pos2(dr.right() - 4.0, dr.top() + 6.0);
+                        ui.painter().circle_filled(bc, 8.0, pal.accent);
+                        ui.painter().text(
+                            bc,
+                            Align2::CENTER_CENTER,
+                            self.review.len().min(99).to_string(),
+                            FontId::proportional(10.0),
+                            pal.accent_text,
+                        );
+                    }
+                    if round_btn(ui, &mut x, "bp", Icon::Tv, "Big Picture mode (F10)", false) {
+                        self.actions.push(Action::EnterBigPicture);
+                    }
+                    ui.painter().vline(
+                        x + 6.0,
+                        (cy - 10.0)..=(cy + 10.0),
+                        Stroke::new(1.0, pal.line),
+                    );
+                    x += 13.0;
                 }
+                if round_btn(ui, &mut x, "min", Icon::Minimize, "Minimise", false) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+                if round_btn(
+                    ui,
+                    &mut x,
+                    "max",
+                    if maximized {
+                        Icon::Restore
+                    } else {
+                        Icon::Maximize
+                    },
+                    if maximized { "Restore" } else { "Maximise" },
+                    false,
+                ) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+                if round_btn(ui, &mut x, "close", Icon::Close, "Close", true) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+
+                // ---- scan chip, left of the tools
+                let scanning = self
+                    .backend
+                    .quick_running
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    || self.deep_running();
+                let mut left_edge = tools.left();
+                if scanning && screen.width() > 1100.0 {
+                    let label = if self.deep_running() {
+                        "Deep scan running".to_string()
+                    } else if self.scan_step.is_empty() {
+                        "Scanning".to_string()
+                    } else {
+                        format!(
+                            "Scanning: {}",
+                            self.scan_step.chars().take(18).collect::<String>()
+                        )
+                    };
+                    let font = FontId::proportional(12.5);
+                    let lw = ui
+                        .painter()
+                        .layout_no_wrap(label.clone(), font.clone(), pal.dim)
+                        .size()
+                        .x;
+                    let r = Rect::from_min_max(
+                        pos2(tools.left() - 12.0 - lw - 38.0, cy - 14.0),
+                        pos2(tools.left() - 12.0, cy + 14.0),
+                    );
+                    left_edge = r.left();
+                    let resp = ui.interact(r, egui::Id::new("scan_chip"), Sense::click());
+                    pill(ui, r);
+                    let pulse = if theme::reduced() {
+                        1.0
+                    } else {
+                        0.55 + 0.45 * ((ctx.input(|i| i.time) * 4.0).sin() as f32 * 0.5 + 0.5)
+                    };
+                    ui.painter().circle_filled(
+                        pos2(r.left() + 15.0, r.center().y),
+                        4.0,
+                        theme::with_alpha(pal.accent, (255.0 * pulse) as u8),
+                    );
+                    ui.painter().text(
+                        pos2(r.left() + 28.0, r.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        font,
+                        pal.dim,
+                    );
+                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                    if resp.clicked() {
+                        self.actions.push(Action::Goto(Page::Discovery));
+                    }
+                }
+                if setup {
+                    return;
+                }
+
+                // ---- tab pill with the search bar in the middle
+                let avail = (left_edge - brand.right() - 48.0).max(220.0);
+                let search_w = if avail > 560.0 {
+                    132.0
+                } else if avail > 440.0 {
+                    112.0
+                } else {
+                    84.0
+                };
+                let tab_w = ((avail - 16.0 - search_w - 8.0) / 4.0).clamp(40.0, 88.0);
+                let total = tab_w * 4.0 + search_w + 8.0 + 8.0;
+                let mut cx = screen.center().x - total / 2.0;
+                // never run under the tools pill or the scan chip
+                cx = cx.min(left_edge - 16.0 - total);
+                cx = cx.max(brand.right() + 16.0);
+                let tabs = Rect::from_min_size(pos2(cx, row_y), vec2(total, ph));
+                pill(ui, tabs);
+                // slot geometry: Home, Library, [search], Statistics, Settings
+                let widths = [tab_w, tab_w, search_w + 8.0, tab_w, tab_w];
+                let mut lefts = [0.0_f32; 5];
+                let mut acc = tabs.left() + 4.0;
+                for (i, wd) in widths.iter().enumerate() {
+                    lefts[i] = acc;
+                    acc += wd;
+                }
+                let cur: Option<usize> = match self.page {
+                    Page::Home => Some(0),
+                    Page::Library | Page::Details(_) => Some(1),
+                    Page::Stats | Page::Platforms => Some(3),
+                    Page::Settings => Some(4),
+                    Page::Discovery => None,
+                };
+                let ind_on = theme::anim(ctx, egui::Id::new("tab_ind_on"), cur.is_some(), 0.2);
+                let target = cur.map(|c| lefts[c]);
+                let ind_x = match target {
+                    Some(t) => theme::anim_to(ctx, egui::Id::new("tab_ind_x"), t, 0.32),
+                    None => theme::anim_to(ctx, egui::Id::new("tab_ind_x"), lefts[0], 0.0),
+                };
+                let ind = Rect::from_min_size(
+                    pos2(ind_x + 4.0, tabs.top() + 4.0),
+                    vec2(tab_w - 8.0, ph - 8.0),
+                );
+                ui.painter().rect_filled(
+                    ind,
+                    CornerRadius::same(20),
+                    theme::with_alpha(pal.text, (255.0 * ind_on) as u8),
+                );
+                let tab_items: [(usize, &str, Page); 4] = [
+                    (0, "Home", Page::Home),
+                    (1, "Library", Page::Library),
+                    (3, "Statistics", Page::Stats),
+                    (4, "Settings", Page::Settings),
+                ];
+                let on_ink = theme::solid(pal.bg0, 255);
+                for (slot, label, pg) in tab_items {
+                    let r = Rect::from_min_size(pos2(lefts[slot], tabs.top()), vec2(tab_w, ph));
+                    let id = egui::Id::new(("tab", label));
+                    let resp = ui.interact(r, id, Sense::click());
+                    let hov = theme::anim(ctx, id.with("h"), resp.hovered(), 0.12);
+                    let on = cur == Some(slot);
+                    let act = theme::anim(ctx, id.with("a"), on, 0.2);
+                    let col = theme::mix(theme::mix(pal.dim, pal.text, hov), on_ink, act);
+                    ui.painter().text(
+                        r.center() + vec2(0.0, -2.0 * hov * (1.0 - act)),
+                        Align2::CENTER_CENTER,
+                        label,
+                        theme::heading(14.5),
+                        col,
+                    );
+                    if resp.clicked() {
+                        self.actions.push(Action::Goto(pg));
+                    }
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                }
+
+                // search bar
+                let sr = Rect::from_min_size(
+                    pos2(lefts[2] + 4.0, tabs.top() + 5.0),
+                    vec2(search_w, ph - 10.0),
+                );
+                self.ui.search_rect = Some(sr);
+                let sid = egui::Id::new("global_search");
+                let sresp = ui.interact(sr, sid, Sense::click());
+                let st = theme::anim(ctx, sid.with("h"), sresp.hovered(), 0.14);
+                let srr = sr.expand(3.0 * st);
+                ui.painter()
+                    .rect_filled(srr, CornerRadius::same(19), glass2);
+                let active_q = !self.q.is_empty();
+                crate::icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(
+                        pos2(srr.left() + 17.0, srr.center().y),
+                        vec2(15.0, 15.0),
+                    ),
+                    Icon::Search,
+                    theme::mix(pal.faint, pal.text, st),
+                );
+                let mut cleared = false;
+                if active_q {
+                    let shown: String = self.q.chars().take(10).collect();
+                    ui.painter().text(
+                        pos2(srr.left() + 32.0, srr.center().y),
+                        Align2::LEFT_CENTER,
+                        shown,
+                        FontId::proportional(13.0),
+                        pal.text,
+                    );
+                    let cr = Rect::from_center_size(
+                        pos2(srr.right() - 14.0, srr.center().y),
+                        vec2(20.0, 20.0),
+                    );
+                    let c = ui.interact(cr, egui::Id::new("clear_search"), Sense::click());
+                    crate::icons::paint(
+                        ui.painter(),
+                        cr.shrink(5.0),
+                        Icon::Close,
+                        if c.hovered() { pal.text } else { pal.dim },
+                    );
+                    if c.clicked() {
+                        self.q.clear();
+                        self.view_dirty = true;
+                        cleared = true;
+                    }
+                } else {
+                    ui.painter().text(
+                        pos2(srr.left() + 32.0, srr.center().y),
+                        Align2::LEFT_CENTER,
+                        "Search",
+                        FontId::proportional(13.5),
+                        theme::mix(pal.dim, pal.text, st),
+                    );
+                    if search_w > 120.0 {
+                        let kr = Rect::from_center_size(
+                            pos2(srr.right() - 30.0, srr.center().y),
+                            vec2(46.0, 18.0),
+                        );
+                        ui.painter().rect_filled(kr, CornerRadius::same(6), glass);
+                        ui.painter().text(
+                            kr.center(),
+                            Align2::CENTER_CENTER,
+                            "Ctrl K",
+                            FontId::proportional(10.0),
+                            pal.faint,
+                        );
+                    }
+                }
+                if sresp.clicked() && !cleared {
+                    self.open_palette();
+                }
+                sresp.on_hover_cursor(egui::CursorIcon::PointingHand);
             });
     }
 
@@ -156,10 +471,27 @@ impl App {
 
     pub fn palette(&mut self, ctx: &egui::Context) {
         if !self.ui.pal_open {
+            ctx.data_mut(|d| d.remove::<f64>(egui::Id::new("pal_t0")));
             return;
         }
         let pal = p();
         let screen = ctx.screen_rect();
+        // 0..1 progress of the reveal out of the search bar, with a small overshoot
+        let now = ctx.input(|i| i.time);
+        let t0 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(egui::Id::new("pal_t0"), || now));
+        let lin = if theme::reduced() {
+            1.0
+        } else {
+            (((now - t0) / 0.4) as f32).clamp(0.0, 1.0)
+        };
+        if lin < 1.0 {
+            ctx.request_repaint();
+        }
+        let back = {
+            let u = lin - 1.0;
+            1.0 + 2.2 * u * u * u + 1.2 * u * u
+        };
+        let fade = (lin * 2.0).min(1.0);
         let hits = self.palette_hits();
         if self.ui.pal_sel >= hits.len() {
             self.ui.pal_sel = hits.len().saturating_sub(1);
@@ -195,14 +527,14 @@ impl App {
                 ui.painter().rect_filled(
                     r,
                     CornerRadius::ZERO,
-                    Color32::from_black_alpha(if pal.dark { 120 } else { 70 }),
+                    Color32::from_black_alpha(((if pal.dark { 120.0 } else { 70.0 }) * fade) as u8),
                 );
                 resp
             })
             .inner;
 
         let width = 560.0_f32.min(screen.width() - 40.0);
-        let top = 70.0;
+        let top = 14.0;
         let mut play: Option<i64> = None;
         let mut open: Option<i64> = None;
         let mut inside = Rect::NOTHING;
@@ -210,10 +542,25 @@ impl App {
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(screen.center().x - width / 2.0, top))
             .show(ctx, |ui| {
+                // grow out of the search bar: the clip opens from its rect to the full card
+                let pill = self.ui.search_rect.unwrap_or_else(|| {
+                    Rect::from_center_size(pos2(screen.center().x, 37.0), vec2(120.0, 36.0))
+                });
+                let est_h = 46.0 + 12.0 + hits.len().max(1) as f32 * 54.0 + 40.0;
+                let full = Rect::from_min_size(
+                    pos2(screen.center().x - width / 2.0, top),
+                    vec2(width, est_h + 20.0),
+                );
+                let clip = Rect::from_min_max(
+                    pill.min + (full.min - pill.min) * back,
+                    pill.max + (full.max - pill.max) * back,
+                );
+                ui.set_clip_rect(clip.intersect(ui.clip_rect()));
+                ui.set_opacity(fade);
                 egui::Frame::new()
                     .fill(theme::solid(pal.bg2, 244))
                     .stroke(Stroke::new(1.0, pal.line))
-                    .corner_radius(CornerRadius::same(16))
+                    .corner_radius(CornerRadius::same(24))
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 24],
                         blur: 60,
@@ -231,7 +578,7 @@ impl App {
                             .font(FontId::proportional(18.0))
                             .frame(false)
                             .desired_width(width - 44.0)
-                            .margin(vec2(22.0, 18.0));
+                            .margin(vec2(22.0, 13.0));
                         let out = te.show(ui);
                         let resp = out.response.clone();
                         if self.ui.pal_focus || !resp.has_focus() {

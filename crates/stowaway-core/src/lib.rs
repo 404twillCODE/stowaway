@@ -7,6 +7,7 @@ pub mod db;
 pub mod detect;
 pub mod launch;
 pub mod launcher_cache;
+pub mod logo;
 pub mod metadata;
 pub mod model;
 pub mod paths;

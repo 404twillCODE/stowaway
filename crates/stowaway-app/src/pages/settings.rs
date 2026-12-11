@@ -28,7 +28,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         .inner_margin(egui::Margin {
             left: 28,
             right: 28,
-            top: 8,
+            top: crate::chrome::TOP_PAD as i8,
             bottom: 0,
         })
         .show(ui, |ui| {
@@ -74,6 +74,8 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                         }
                         let mut probe = before.clone();
                         probe.glass_clarity = after.glass_clarity;
+                        probe.display_name = after.display_name.clone();
+                        probe.accent_hex = after.accent_hex.clone();
                         if serde_json::to_string(&probe).ok() == serde_json::to_string(&after).ok()
                         {
                             app.actions.push(Action::SaveLook);
@@ -98,6 +100,19 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 fn appearance(app: &mut App, ui: &mut Ui) {
     let pal = p();
     let settings = app.settings.clone();
+    group(ui, "Your name", |ui| {
+        let mut s = settings.write();
+        ui.label(w::dim(
+            "Used in the Home greeting. Leave empty to use your Windows account name.",
+        ));
+        ui.add_space(4.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut s.display_name)
+                .hint_text("Your name")
+                .char_limit(24)
+                .desired_width(260.0),
+        );
+    });
     group(ui, "Theme", |ui| {
         let mut s = settings.write();
         ui.horizontal(|ui| {
@@ -141,8 +156,21 @@ fn appearance(app: &mut App, ui: &mut Ui) {
                 }
                 if resp.on_hover_text(*name).clicked() {
                     s.accent = i;
+                    s.accent_hex.clear();
                 }
             }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(w::dim("Custom colour"));
+            let valid = s.accent_hex.is_empty() || theme::custom_accent(&s.accent_hex).is_some();
+            ui.add(
+                egui::TextEdit::singleline(&mut s.accent_hex)
+                    .hint_text("#8754F5")
+                    .char_limit(7)
+                    .desired_width(90.0)
+                    .text_color(if valid { pal.text } else { pal.danger }),
+            );
         });
     });
     group(ui, "Setup", |ui| {

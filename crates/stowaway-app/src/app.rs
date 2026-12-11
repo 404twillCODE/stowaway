@@ -39,6 +39,7 @@ pub enum Avail {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)]
 pub enum SortKey {
     Alpha,
     Playtime,
@@ -48,6 +49,7 @@ pub enum SortKey {
     Added,
 }
 
+#[allow(dead_code)]
 impl SortKey {
     pub const ALL: [SortKey; 6] = [
         SortKey::Alpha,
@@ -144,6 +146,7 @@ pub enum Action {
     AddScanRoot(PathBuf),
     RemoveScanRoot(PathBuf),
     OpenLauncher(Platform),
+    #[allow(dead_code)]
     ShowInLibrary(Platform),
     AddManualGame {
         title: String,
@@ -198,12 +201,15 @@ pub struct UiState {
     pub settings_tab: usize,
     pub art_cache_bytes: Option<u64>,
     pub last_art_size_check: f64,
+    #[allow(dead_code)]
     pub home_pick: Option<i64>,
     pub setup: Option<crate::pages::setup::Setup>,
     pub pal_open: bool,
     pub pal_q: String,
     pub pal_sel: usize,
     pub pal_focus: bool,
+    /// Where the top bar's search pill sits; the palette grows out of it.
+    pub search_rect: Option<Rect>,
     pub bp_index: usize,
     pub bp_row: usize,
     pub details_scroll_reset: bool,
@@ -246,6 +252,7 @@ pub struct App {
     pub ui: UiState,
     pub scan_step: String,
     pub drives: Vec<DriveInfo>,
+    #[allow(dead_code)]
     pub launchers: Vec<LauncherStatus>,
     pub drives_checked: f64,
     pub bigpicture: bool,
@@ -258,6 +265,7 @@ pub struct App {
     started_hidden: bool,
 }
 
+#[allow(dead_code)]
 pub fn greeting() -> (&'static str, &'static str) {
     use chrono::Timelike;
     let h = chrono::Local::now().hour();
@@ -299,11 +307,7 @@ impl App {
         theme::set_reduce_motion(settings_v.reduce_motion);
         theme::apply(
             &cc.egui_ctx,
-            theme::palette(
-                settings_v.theme,
-                settings_v.accent,
-                settings_v.glass_clarity,
-            ),
+            theme::palette_for(&settings_v),
             settings_v.reduce_motion,
             settings_v.ui_scale,
         );
@@ -865,259 +869,7 @@ impl App {
     }
 
     fn title_bar(&mut self, ctx: &egui::Context) {
-        let pal = p();
-        egui::TopBottomPanel::top("titlebar")
-            .exact_height(46.0)
-            .frame(egui::Frame::new().fill(pal.bg1).stroke(Stroke::NONE))
-            .show(ctx, |ui| {
-                let bar = ui.max_rect();
-                // drag region
-                let drag = ui.interact(bar, egui::Id::new("drag"), Sense::click_and_drag());
-                if drag.drag_started_by(egui::PointerButton::Primary) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                if drag.double_clicked() {
-                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
-                }
-                ui.painter().hline(
-                    bar.x_range(),
-                    bar.bottom() - 0.5,
-                    Stroke::new(1.0, pal.line),
-                );
-                // brand
-                let mark = Rect::from_min_size(
-                    pos2(bar.left() + 16.0, bar.center().y - 10.0),
-                    vec2(20.0, 20.0),
-                );
-                paint_logo(ui.painter(), mark, pal.accent);
-                ui.painter().text(
-                    pos2(mark.right() + 10.0, bar.center().y),
-                    Align2::LEFT_CENTER,
-                    "Launched",
-                    theme::heading(16.0),
-                    pal.text,
-                );
-
-                // window buttons
-                let mut x = bar.right();
-                let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                for (icon, kind) in [
-                    (Icon::Close, 0),
-                    (
-                        if maximized {
-                            Icon::Restore
-                        } else {
-                            Icon::Maximize
-                        },
-                        1,
-                    ),
-                    (Icon::Minimize, 2),
-                ] {
-                    let r = Rect::from_min_size(
-                        pos2(x - 46.0, bar.top()),
-                        vec2(46.0, bar.height() - 1.0),
-                    );
-                    x -= 46.0;
-                    let resp = ui.interact(r, egui::Id::new(("wb", kind)), Sense::click());
-                    let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.1);
-                    let bg = if kind == 0 {
-                        theme::with_alpha(pal.danger, (230.0 * t) as u8)
-                    } else {
-                        theme::with_alpha(pal.text, (24.0 * t) as u8)
-                    };
-                    ui.painter().rect_filled(r, CornerRadius::ZERO, bg);
-                    let col = if kind == 0 && t > 0.5 {
-                        Color32::WHITE
-                    } else {
-                        pal.dim
-                    };
-                    crate::icons::paint(
-                        ui.painter(),
-                        Rect::from_center_size(r.center(), vec2(14.0, 14.0)),
-                        icon,
-                        col,
-                    );
-                    if resp.clicked() {
-                        match kind {
-                            0 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                            1 => {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized))
-                            }
-                            _ => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
-                        }
-                    }
-                }
-                // big picture + scan chip
-                let bp = Rect::from_center_size(pos2(x - 24.0, bar.center().y), vec2(34.0, 34.0));
-                let resp = ui
-                    .interact(bp, egui::Id::new("bp_btn"), Sense::click())
-                    .on_hover_text("Big Picture mode (F10)");
-                let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.12);
-                ui.painter().rect_filled(
-                    bp,
-                    CornerRadius::same(8),
-                    theme::with_alpha(pal.text, (22.0 * t) as u8),
-                );
-                crate::icons::paint(
-                    ui.painter(),
-                    bp.shrink(8.0),
-                    Icon::Tv,
-                    theme::mix(pal.dim, pal.text, t),
-                );
-                if resp.clicked() {
-                    self.actions.push(Action::EnterBigPicture);
-                }
-                x -= 44.0;
-                let dr = Rect::from_center_size(pos2(x - 24.0, bar.center().y), vec2(34.0, 34.0));
-                let dresp = ui
-                    .interact(dr, egui::Id::new("disc_btn"), Sense::click())
-                    .on_hover_text("Discovery: scan for games");
-                let dt = theme::anim(ctx, dresp.id.with("h"), dresp.hovered(), 0.12);
-                ui.painter().rect_filled(
-                    dr,
-                    CornerRadius::same(8),
-                    theme::with_alpha(pal.text, (22.0 * dt) as u8),
-                );
-                crate::icons::paint(
-                    ui.painter(),
-                    dr.shrink(8.0),
-                    Icon::Discovery,
-                    theme::mix(pal.dim, pal.text, dt),
-                );
-                if !self.review.is_empty() {
-                    let bc = pos2(dr.right() - 4.0, dr.top() + 6.0);
-                    ui.painter().circle_filled(bc, 7.0, pal.accent);
-                    ui.painter().text(
-                        bc,
-                        Align2::CENTER_CENTER,
-                        self.review.len().min(99).to_string(),
-                        FontId::proportional(9.5),
-                        pal.accent_text,
-                    );
-                }
-                if dresp.clicked() {
-                    self.actions.push(Action::Goto(Page::Discovery));
-                }
-                x -= 44.0;
-                let scanning = self
-                    .backend
-                    .quick_running
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                    || self.deep_running();
-                if scanning {
-                    let label = if self.deep_running() {
-                        "Deep scan running".to_string()
-                    } else if self.scan_step.is_empty() {
-                        "Scanning".to_string()
-                    } else {
-                        format!("Scanning: {}", self.scan_step)
-                    };
-                    let font = FontId::proportional(12.5);
-                    let tw = ui
-                        .painter()
-                        .layout_no_wrap(label.clone(), font.clone(), pal.dim)
-                        .size()
-                        .x;
-                    let r = Rect::from_min_max(
-                        pos2(x - tw - 38.0, bar.center().y - 13.0),
-                        pos2(x, bar.center().y + 13.0),
-                    );
-                    let resp = ui.interact(r, egui::Id::new("scan_chip"), Sense::click());
-                    ui.painter().rect_filled(r, CornerRadius::same(13), pal.bg2);
-                    ui.painter().rect_stroke(
-                        r,
-                        CornerRadius::same(13),
-                        Stroke::new(1.0, theme::with_alpha(pal.accent, 120)),
-                        StrokeKind::Inside,
-                    );
-                    let pulse = if theme::reduced() {
-                        1.0
-                    } else {
-                        0.55 + 0.45 * ((ctx.input(|i| i.time) * 4.0).sin() as f32 * 0.5 + 0.5)
-                    };
-                    ui.painter().circle_filled(
-                        pos2(r.left() + 14.0, r.center().y),
-                        4.0,
-                        theme::with_alpha(pal.accent, (255.0 * pulse) as u8),
-                    );
-                    ui.painter().text(
-                        pos2(r.left() + 26.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        label,
-                        font,
-                        pal.dim,
-                    );
-                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
-                    if resp.clicked() {
-                        self.actions.push(Action::Goto(Page::Discovery));
-                    }
-                }
-                // search pill (centred)
-                let sw = (bar.width() * 0.34).clamp(220.0, 460.0);
-                let sr =
-                    Rect::from_center_size(pos2(bar.center().x, bar.center().y), vec2(sw, 30.0));
-                if self.ui.setup.is_none() {
-                    let sid = egui::Id::new("global_search");
-                    let sresp = ui.interact(sr, sid, Sense::click());
-                    let ft = theme::anim(ctx, sid.with("f"), sresp.hovered(), 0.16);
-                    ui.painter().rect_filled(
-                        sr,
-                        CornerRadius::same(15),
-                        theme::mix(pal.bg2, pal.bg3, ft),
-                    );
-                    ui.painter().rect_stroke(
-                        sr,
-                        CornerRadius::same(15),
-                        Stroke::new(1.0, theme::mix(pal.line, pal.accent, ft)),
-                        StrokeKind::Inside,
-                    );
-                    crate::icons::paint(
-                        ui.painter(),
-                        Rect::from_center_size(
-                            pos2(sr.left() + 17.0, sr.center().y),
-                            vec2(15.0, 15.0),
-                        ),
-                        Icon::Search,
-                        pal.faint,
-                    );
-                    let active_q = !self.q.is_empty();
-                    ui.painter().text(
-                        pos2(sr.left() + 36.0, sr.center().y),
-                        Align2::LEFT_CENTER,
-                        if active_q {
-                            format!("Filtering Library: {}", self.q)
-                        } else {
-                            "Search your library   Ctrl+K".to_string()
-                        },
-                        FontId::proportional(13.5),
-                        if active_q { pal.text } else { pal.faint },
-                    );
-                    let mut cleared = false;
-                    if active_q {
-                        let cr = Rect::from_center_size(
-                            pos2(sr.right() - 16.0, sr.center().y),
-                            vec2(20.0, 20.0),
-                        );
-                        let c = ui.interact(cr, egui::Id::new("clear_search"), Sense::click());
-                        crate::icons::paint(
-                            ui.painter(),
-                            cr.shrink(4.0),
-                            Icon::Close,
-                            if c.hovered() { pal.text } else { pal.dim },
-                        );
-                        if c.clicked() {
-                            self.q.clear();
-                            self.view_dirty = true;
-                            cleared = true;
-                        }
-                    }
-                    if sresp.clicked() && !cleared {
-                        self.open_palette();
-                    }
-                    sresp.on_hover_cursor(egui::CursorIcon::Text);
-                }
-            });
+        self.top_bar(ctx);
     }
 
     pub fn deep_running(&self) -> bool {
@@ -1234,7 +986,7 @@ impl App {
             Dialog::None => "",
         };
         let games = self.games.clone();
-        egui::Window::new(title)
+        let win = egui::Window::new(title)
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
@@ -1384,6 +1136,14 @@ impl App {
                     Dialog::None => {}
                 }
             });
+        if let (Some(wr), Dialog::AddGame { .. }) = (win, &self.dialog) {
+            // clicking outside the card dismisses it
+            let clicked = ctx.input(|i| i.pointer.any_pressed());
+            let pos = ctx.input(|i| i.pointer.interact_pos());
+            if clicked && pos.is_some_and(|p| !wr.response.rect.contains(p)) {
+                close = true;
+            }
+        }
         self.actions.extend(new_actions);
         if close {
             self.dialog = Dialog::None;
@@ -1686,23 +1446,13 @@ impl App {
             Action::SaveLook => {
                 let s = self.settings.read().clone();
                 s.save(&self.db);
-                theme::apply(
-                    ctx,
-                    theme::palette(s.theme, s.accent, s.glass_clarity),
-                    s.reduce_motion,
-                    s.ui_scale,
-                );
+                theme::apply(ctx, theme::palette_for(&s), s.reduce_motion, s.ui_scale);
             }
             Action::SaveSettings => {
                 let s = self.settings.read().clone();
                 s.save(&self.db);
                 theme::set_reduce_motion(s.reduce_motion);
-                theme::apply(
-                    ctx,
-                    theme::palette(s.theme, s.accent, s.glass_clarity),
-                    s.reduce_motion,
-                    s.ui_scale,
-                );
+                theme::apply(ctx, theme::palette_for(&s), s.reduce_motion, s.ui_scale);
                 self.backend.start_watching();
                 self.refresh_discord_setting();
             }
@@ -1965,28 +1715,7 @@ fn build_blob(g: &Game) -> String {
 }
 
 pub fn paint_logo(painter: &egui::Painter, r: Rect, color: Color32) {
-    // a crate with a lid ajar: the stowaway's hiding place
-    let s = Stroke::new(2.0, color);
-    let body = Rect::from_min_max(
-        pos2(r.left() + 1.0, r.top() + 7.0),
-        pos2(r.right() - 1.0, r.bottom() - 1.0),
-    );
-    painter.rect_stroke(body, CornerRadius::same(3), s, StrokeKind::Inside);
-    painter.line_segment(
-        [
-            pos2(body.left() + 3.0, body.top() + 6.0),
-            pos2(body.right() - 3.0, body.top() + 6.0),
-        ],
-        Stroke::new(1.5, color),
-    );
-    painter.line_segment(
-        [
-            pos2(r.left() + 3.0, r.top() + 5.0),
-            pos2(r.right() - 1.0, r.top() + 1.0),
-        ],
-        s,
-    );
-    painter.circle_filled(pos2(body.center().x, body.center().y + 3.0), 1.8, color);
+    crate::brand::paint_logo(painter, r, color);
 }
 
 impl eframe::App for App {
@@ -2076,7 +1805,7 @@ impl App {
                         Page::Home => crate::pages::home::ui(self, ui),
                         Page::Library => crate::pages::library::ui(self, ui),
                         Page::Details(id) => crate::pages::details::ui(self, ui, id),
-                        Page::Platforms => crate::pages::platforms::ui(self, ui),
+                        Page::Platforms => crate::pages::stats::ui(self, ui),
                         Page::Discovery => crate::pages::discovery::ui(self, ui),
                         Page::Stats => crate::pages::stats::ui(self, ui),
                         Page::Settings => crate::pages::settings::ui(self, ui),
@@ -2086,9 +1815,6 @@ impl App {
             self.startup_overlay(ctx);
         }
         if !self.bigpicture {
-            if self.ui.setup.is_none() {
-                self.dock(ctx);
-            }
             self.palette(ctx);
         }
         self.dialogs(ctx);
