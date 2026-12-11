@@ -273,6 +273,10 @@ pub fn accent_button(ui: &mut Ui, label: &str, icon: Option<Icon>, enabled: bool
     big_button(ui, label, icon, enabled, true, 40.0)
 }
 
+pub fn flat_accent_button(ui: &mut Ui, label: &str, icon: Option<Icon>) -> Response {
+    painted_button(ui, label, icon, true, true, 40.0, false)
+}
+
 pub fn ghost_button(ui: &mut Ui, label: &str, icon: Option<Icon>) -> Response {
     big_button(ui, label, icon, true, false, 34.0)
 }
@@ -284,6 +288,18 @@ pub fn big_button(
     enabled: bool,
     filled: bool,
     height: f32,
+) -> Response {
+    painted_button(ui, label, icon, enabled, filled, height, true)
+}
+
+fn painted_button(
+    ui: &mut Ui,
+    label: &str,
+    icon: Option<Icon>,
+    enabled: bool,
+    filled: bool,
+    height: f32,
+    shadow: bool,
 ) -> Response {
     let pal = p();
     let font = theme::heading(if height > 36.0 { 15.0 } else { 13.5 });
@@ -325,7 +341,7 @@ pub fn big_button(
             Stroke::new(1.0, theme::mix(pal.line, pal.accent, t * 0.8)),
         )
     };
-    if filled && enabled {
+    if filled && enabled && shadow {
         painter.rect_filled(
             rect.translate(vec2(0.0, 3.0)).expand(-2.0),
             r,

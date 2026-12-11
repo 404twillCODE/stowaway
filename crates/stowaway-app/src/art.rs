@@ -33,7 +33,13 @@ type Key = (PathBuf, Kind);
 
 struct Decoded {
     key: Key,
-    image: Option<(usize, usize, Vec<u8>)>,
+    image: Option<DecodedImage>,
+}
+
+struct DecodedImage {
+    size: [usize; 2],
+    rgba: Vec<u8>,
+    focus_x: f32,
 }
 
 enum State {
@@ -41,6 +47,7 @@ enum State {
     Ready {
         tex: TextureHandle,
         size: Vec2,
+        focus_x: f32,
         at: f64,
     },
     Failed,
@@ -63,6 +70,8 @@ pub struct ArtCache {
 pub struct Art {
     pub id: TextureId,
     pub size: Vec2,
+    /// Horizontal center of detail for wide backdrop art, in texture coordinates.
+    pub focus_x: f32,
     /// 0..1 fade-in progress.
     pub fade: f32,
 }
@@ -79,7 +88,7 @@ impl ArtCache {
                 .name(format!("art-decode-{i}"))
                 .spawn(move || {
                     while let Ok(key) = rx.recv() {
-                        let image = decode(&key.0, key.1.max_dim());
+                        let image = decode(&key.0, key.1);
                         if tx.send(Decoded { key, image }).is_err() {
                             return;
                         }
@@ -103,13 +112,15 @@ impl ArtCache {
         for _ in 0..8 {
             let Ok(d) = self.res_rx.try_recv() else { break };
             let state = match d.image {
-                Some((w, h, px)) => {
-                    let img = ColorImage::from_rgba_unmultiplied([w, h], &px);
+                Some(image) => {
+                    let [w, h] = image.size;
+                    let img = ColorImage::from_rgba_unmultiplied(image.size, &image.rgba);
                     let tex =
                         ctx.load_texture(d.key.0.to_string_lossy(), img, TextureOptions::LINEAR);
                     State::Ready {
                         tex,
                         size: Vec2::new(w as f32, h as f32),
+                        focus_x: image.focus_x,
                         at: now,
                     }
                 }
@@ -179,7 +190,12 @@ impl ArtCache {
             }
         }
         match &slot.state {
-            State::Ready { tex, size, at } => {
+            State::Ready {
+                tex,
+                size,
+                focus_x,
+                at,
+            } => {
                 let fade = if animate {
                     ((ctx.input(|i| i.time) - at) / 0.28).clamp(0.0, 1.0) as f32
                 } else {
@@ -191,6 +207,7 @@ impl ArtCache {
                 Some(Art {
                     id: tex.id(),
                     size: *size,
+                    focus_x: *focus_x,
                     fade,
                 })
             }
@@ -215,7 +232,33 @@ fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
     Some((meta.len(), meta.modified().ok()?))
 }
 
-fn decode(path: &Path, max: u32) -> Option<(usize, usize, Vec<u8>)> {
+// Wide store banners often leave one side blank for a logo. Measure local detail
+// on a tiny sample once during decode so the Home crop can center the artwork.
+fn backdrop_focus(image: &image::DynamicImage) -> f32 {
+    let sample = image
+        .resize_exact(40, 20, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let mut weight = 0.0;
+    let mut weighted_x = 0.0;
+    for y in 1..19 {
+        for x in 1..39 {
+            let luma = |x, y| f32::from(sample.get_pixel(x, y)[0]);
+            let dx = luma(x + 1, y) - luma(x - 1, y);
+            let dy = luma(x, y + 1) - luma(x, y - 1);
+            let detail = (dx.abs() + dy.abs()) * (0.25 + luma(x, y) / 255.0);
+            weight += detail;
+            weighted_x += detail * ((x as f32 + 0.5) / 40.0);
+        }
+    }
+    if weight > 1.0 {
+        (weighted_x / weight).clamp(0.25, 0.75)
+    } else {
+        0.5
+    }
+}
+
+fn decode(path: &Path, kind: Kind) -> Option<DecodedImage> {
+    let max = kind.max_dim();
     let meta = std::fs::metadata(path).ok()?;
     if meta.len() > 60 * 1024 * 1024 {
         return None; // refuse absurd files
@@ -234,18 +277,37 @@ fn decode(path: &Path, max: u32) -> Option<(usize, usize, Vec<u8>)> {
     } else {
         img
     };
-    let rgba = img.to_rgba8();
-    Some((
-        rgba.width() as usize,
-        rgba.height() as usize,
-        rgba.into_raw(),
-    ))
+    let focus_x = if kind == Kind::Background && img.width() as f32 > 2.2 * img.height() as f32 {
+        backdrop_focus(&img)
+    } else {
+        0.5
+    };
+    let rgba = img.into_rgba8();
+    Some(DecodedImage {
+        size: [rgba.width() as usize, rgba.height() as usize],
+        rgba: rgba.into_raw(),
+        focus_x,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn wide_backdrop_focus_follows_detail_and_centers_flat_images() {
+        let mut banner = image::GrayImage::new(400, 120);
+        let flat = image::DynamicImage::ImageLuma8(banner.clone());
+        assert!((backdrop_focus(&flat) - 0.5).abs() < f32::EPSILON);
+        for y in 30..90 {
+            for x in 250..370 {
+                let shade = if (x / 10 + y / 10) % 2 == 0 { 240 } else { 60 };
+                banner.put_pixel(x, y, image::Luma([shade]));
+            }
+        }
+        assert!(backdrop_focus(&image::DynamicImage::ImageLuma8(banner)) > 0.65);
+    }
 
     fn wait_for_decode(cache: &mut ArtCache, ctx: &egui::Context, path: &Path) {
         let key = (path.to_path_buf(), Kind::Cover);

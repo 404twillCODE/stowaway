@@ -176,18 +176,24 @@ fn headline(ui: &Ui, rect: Rect, text: &str, age: f32, col: Color32) {
 
 /// The artwork as one textured mesh: darkened for readable text, fading out towards the bottom
 /// and the sides so it melts into the page instead of ending in an edge.
-fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
+fn backdrop_shape(area: Rect, art: &Art) -> egui::Shape {
     let (cols, rows) = (24usize, 16usize);
-    let rect_aspect = rect.width() / rect.height().max(1.0);
     let img_aspect = art.size.x / art.size.y.max(1.0);
+    let width = area
+        .width()
+        .min(area.height() * (img_aspect * 1.5).clamp(1.2, 2.3));
+    let rect = Rect::from_center_size(area.center(), vec2(width, area.height()));
+    let rect_aspect = rect.width() / rect.height().max(1.0);
     let uv = if img_aspect > rect_aspect {
         let w = rect_aspect / img_aspect;
-        Rect::from_min_max(pos2((1.0 - w) / 2.0, 0.0), pos2((1.0 + w) / 2.0, 1.0))
+        let x0 = (art.focus_x - w / 2.0).clamp(0.0, 1.0 - w);
+        Rect::from_min_max(pos2(x0, 0.0), pos2(x0 + w, 1.0))
     } else {
         let h = img_aspect / rect_aspect;
-        let y0 = (1.0 - h) * 0.3;
+        let y0 = (1.0 - h) * 0.20;
         Rect::from_min_max(pos2(0.0, y0), pos2(1.0, y0 + h))
     };
+    let (opacity, brightness) = if p().dark { (1.0, 0.62) } else { (0.35, 1.0) };
     let smooth = |e0: f32, e1: f32, x: f32| {
         let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
@@ -197,14 +203,13 @@ fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
         let ty = j as f32 / rows as f32;
         for i in 0..=cols {
             let tx = i as f32 / cols as f32;
-            let down = 1.0 - smooth(0.35, 1.0, ty);
-            let side = smooth(0.0, 0.22, tx) * (1.0 - smooth(0.78, 1.0, tx));
-            let a = down * (0.35 + 0.65 * side) * art.fade;
-            let k = 0.62; // darkening so white text stays readable on bright art
+            let down = 1.0 - smooth(0.32, 1.0, ty);
+            let side = smooth(0.0, 0.18, tx) * (1.0 - smooth(0.82, 1.0, tx));
+            let a = down * side * art.fade * opacity;
             let c = Color32::from_rgba_premultiplied(
-                (255.0 * a * k) as u8,
-                (255.0 * a * k) as u8,
-                (255.0 * a * k) as u8,
+                (255.0 * a * brightness) as u8,
+                (255.0 * a * brightness) as u8,
+                (255.0 * a * brightness) as u8,
                 (255.0 * a) as u8,
             );
             mesh.vertices.push(egui::epaint::Vertex {
@@ -236,23 +241,27 @@ fn backdrop_shape(rect: Rect, art: &Art) -> egui::Shape {
 
 /// Title, details and controls for the featured game, over the page's backdrop artwork.
 fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool) {
-    let r = block(ui, 232.0).shrink2(vec2(SIDE, 0.0));
+    let pal = p();
+    let r = block(ui, 248.0).shrink2(vec2(SIDE, 0.0));
     let max_width = (r.width() - 64.0).min(900.0);
     let mut size = 52.0;
     let title = loop {
-        let galley = ui.painter().layout(
+        let mut job = egui::text::LayoutJob::simple(
             g.display_title().to_string(),
             theme::heading(size),
-            Color32::WHITE,
+            pal.text,
             max_width,
         );
+        job.halign = egui::Align::Center;
+        let galley = ui.painter().layout_job(job);
         if galley.size().y <= 112.0 || size <= 24.0 {
             break galley;
         }
         size -= 4.0;
     };
-    let title_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 62.0), title.size());
-    ui.painter().galley(title_rect.min, title, Color32::WHITE);
+    let title_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 72.0), title.size());
+    ui.painter()
+        .galley(pos2(r.center().x, title_rect.top()), title, pal.text);
     let title_response = ui.interact(title_rect, egui::Id::new("hero_title"), Sense::click());
     if title_response.clicked() {
         app.actions.push(Action::Goto(Page::Details(g.id)));
@@ -267,11 +276,11 @@ fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool) {
         meta.push(format!("{} total", human_duration(g.total_playtime())));
     }
     ui.painter().text(
-        pos2(r.center().x, r.top() + 128.0),
+        pos2(r.center().x, r.top() + 142.0),
         Align2::CENTER_CENTER,
         meta.join("  ·  "),
         FontId::proportional(14.0),
-        Color32::from_gray(225),
+        pal.text,
     );
     let buttons =
         Rect::from_center_size(pos2(r.center().x, r.bottom() - 53.0), vec2(r.width(), 54.0));
@@ -301,7 +310,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         .drag_to_scroll(false)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
             let origin = ui.next_widget_position();
             let full_w = ui.available_width();
             let cx = origin.x + full_w / 2.0;
@@ -342,12 +351,6 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let Some(g) = hero else { return };
             ui.add_space(12.0);
             game_hero(app, ui, g, now_t as f32, amb);
-            if let Some(art) = app.background(&ctx, g).or_else(|| app.cover(&ctx, g)) {
-                let bottom = ui.next_widget_position().y + 24.0;
-                let rect = Rect::from_min_max(origin, pos2(origin.x + full_w, bottom));
-                ui.painter().set(backdrop, backdrop_shape(rect, &art));
-            }
-
             // ---- stats
             ui.add_space(24.0);
             stats_row(ui, &visible, full_w, age);
@@ -364,6 +367,16 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 ui.add_space(26.0);
                 section_label(ui, "Continue playing");
                 ui.add_space(20.0);
+            }
+            let backdrop_rect =
+                Rect::from_min_max(origin, pos2(origin.x + full_w, ui.next_widget_position().y));
+            if ui.is_rect_visible(backdrop_rect) {
+                if let Some(art) = app.background(&ctx, g).or_else(|| app.cover(&ctx, g)) {
+                    ui.painter()
+                        .set(backdrop, backdrop_shape(backdrop_rect, &art));
+                }
+            }
+            if !cont.is_empty() {
                 continue_row(app, ui, &cont, full_w, cx);
             }
 
@@ -378,7 +391,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 .collect();
             rest.sort_by_key(|x| std::cmp::Reverse((x.last_played.unwrap_or(0), x.added_at)));
             if !rest.is_empty() {
-                ui.add_space(50.0);
+                // Keep this section below the first screen, even on tall windows.
+                let used = ui.next_widget_position().y - origin.y;
+                ui.add_space((viewport.height() + 12.0 - used).max(32.0));
                 section_label(ui, "Recently played");
                 ui.add_space(22.0);
                 let gap = 20.0;

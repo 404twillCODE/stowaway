@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-11
+
+### Changed
+- Center the featured game's title and the focus of its artwork on Home. The artwork starts behind the top bar and fades into Continue playing.
+- Keep Recently played below the initial Home viewport.
+- Give the Library's Add game button a flat finish.
+
 ## [0.1.12] - 2026-12-11
 
 ### Fixed
