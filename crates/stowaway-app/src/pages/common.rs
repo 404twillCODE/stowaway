@@ -630,18 +630,18 @@ pub fn banner(app: &mut App, ui: &mut Ui, g: Option<&Game>, height: f32) -> Rect
     w::gradient(
         p2,
         rect,
-        with_alpha(pal.bg0, fade),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, fade),
+        crate::theme::veil(pal.bg0, fade),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, fade),
     );
     w::gradient(
         p2,
         rect,
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 235),
-        with_alpha(pal.bg0, 235),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 235),
+        crate::theme::veil(pal.bg0, 235),
     );
     p2.rect_stroke(rect, r, Stroke::new(1.0, pal.line), StrokeKind::Inside);
     rect

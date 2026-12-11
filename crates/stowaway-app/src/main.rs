@@ -3,6 +3,7 @@
 mod app;
 mod art;
 mod backend;
+mod chrome;
 mod discord;
 mod icons;
 mod pages;
@@ -125,6 +126,7 @@ fn main() -> eframe::Result {
         .with_inner_size([1360.0, 860.0])
         .with_min_inner_size([940.0, 600.0])
         .with_decorations(false)
+        .with_transparent(true)
         .with_icon(icon)
         .with_visible(true);
     if let Ok(env) = std::env::var("STOWAWAY_WINDOW") {

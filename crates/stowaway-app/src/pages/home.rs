@@ -260,7 +260,7 @@ fn hero(app: &mut App, ui: &mut Ui, g: Option<&Game>) {
                         w::hsl(h + 40.0, 0.35, if pal.dark { 0.11 } else { 0.90 }),
                         a,
                     ),
-                    with_alpha(pal.bg1, a),
+                    crate::theme::veil(pal.bg1, a),
                     with_alpha(w::hsl(h, 0.3, if pal.dark { 0.12 } else { 0.88 }), a),
                 );
             }
@@ -274,18 +274,18 @@ fn hero(app: &mut App, ui: &mut Ui, g: Option<&Game>) {
     w::gradient(
         p2,
         rect,
-        with_alpha(pal.bg0, 240),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 240),
+        crate::theme::veil(pal.bg0, 240),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 240),
     );
     w::gradient(
         p2,
         rect,
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 0),
-        with_alpha(pal.bg0, 245),
-        with_alpha(pal.bg0, 245),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 0),
+        crate::theme::veil(pal.bg0, 245),
+        crate::theme::veil(pal.bg0, 245),
     );
     p2.rect_stroke(rect, r, Stroke::new(1.0, pal.line), StrokeKind::Inside);
 

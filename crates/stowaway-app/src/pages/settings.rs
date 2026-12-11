@@ -98,7 +98,28 @@ fn appearance(app: &mut App, ui: &mut Ui) {
             if w::chip(ui, "Light", s.theme == Theme::Light).clicked() {
                 s.theme = Theme::Light;
             }
+            if w::chip(ui, "Glass", s.theme == Theme::Glass).clicked() {
+                s.theme = Theme::Glass;
+            }
         });
+        if s.theme == Theme::Glass {
+            ui.add_space(8.0);
+            w::setting_row(
+                ui,
+                "Clarity",
+                "How much of your desktop shows through. Text and cards keep enough tint to stay readable.",
+                |ui| {
+                    ui.spacing_mut().slider_width = 200.0;
+                    let mut pct = (s.glass_clarity * 100.0).round();
+                    if ui
+                        .add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix("%"))
+                        .changed()
+                    {
+                        s.glass_clarity = pct / 100.0;
+                    }
+                },
+            );
+        }
         ui.add_space(8.0);
         ui.label(w::dim("Accent colour"));
         ui.horizontal(|ui| {
@@ -114,6 +135,18 @@ fn appearance(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
+    });
+    group(ui, "Setup", |ui| {
+        w::setting_row(
+            ui,
+            "Run setup again",
+            "Re-open the welcome screen: choose a look and search your launchers and drives for games.",
+            |ui| {
+                if w::ghost_button(ui, "Run setup", None).clicked() {
+                    app.ui.setup = Some(crate::pages::setup::Setup::default());
+                }
+            },
+        );
     });
     group(ui, "Interface", |ui| {
         let mut s = settings.write();
@@ -599,6 +632,7 @@ pub fn import_library(app: &mut App) {
             imported.emulators = cur.emulators;
             imported.discord_client_id = cur.discord_client_id;
             imported.first_run_done = true;
+            imported.setup_done = true;
             *app.settings.write() = imported;
             app.actions.push(Action::SaveSettings);
         }

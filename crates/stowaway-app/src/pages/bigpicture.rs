@@ -3,7 +3,7 @@
 use crate::app::{Action, App};
 use crate::backend::Pad;
 use crate::icons::Icon;
-use crate::theme::{self, p, with_alpha};
+use crate::theme::{self, p};
 use crate::widgets as w;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Key, Rect, Sense};
 use stowaway_core::model::*;
@@ -98,7 +98,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
             }
         }
         let p2 = ui.painter();
-        w::gradient(p2, full, with_alpha(pal.bg0, 215), with_alpha(pal.bg0, 140), with_alpha(pal.bg0, 250), with_alpha(pal.bg0, 250));
+        w::gradient(p2, full, crate::theme::veil(pal.bg0, 215), crate::theme::veil(pal.bg0, 140), crate::theme::veil(pal.bg0, 250), crate::theme::veil(pal.bg0, 250));
         if n == 0 {
             p2.text(full.center(), Align2::CENTER_CENTER, "No playable games found. Press Esc to go back.", theme::heading(26.0), pal.dim);
             return;

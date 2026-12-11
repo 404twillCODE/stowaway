@@ -12,7 +12,7 @@ use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use stowaway_core::config::{EmulatorConfig, Settings, Theme};
+use stowaway_core::config::{EmulatorConfig, Settings};
 use stowaway_core::db::{ArtSlot, Db};
 use stowaway_core::detect::LauncherStatus;
 use stowaway_core::model::*;
@@ -194,6 +194,11 @@ pub struct UiState {
     pub art_cache_bytes: Option<u64>,
     pub last_art_size_check: f64,
     pub home_pick: Option<i64>,
+    pub setup: Option<crate::pages::setup::Setup>,
+    pub pal_open: bool,
+    pub pal_q: String,
+    pub pal_sel: usize,
+    pub pal_focus: bool,
     pub bp_index: usize,
     pub bp_row: usize,
     pub details_scroll_reset: bool,
@@ -237,7 +242,6 @@ pub struct App {
     pub launchers: Vec<LauncherStatus>,
     pub drives_checked: f64,
     pub bigpicture: bool,
-    pub focus_search: bool,
     pub tray: Option<crate::tray::TrayHandle>,
     pub loaded_once: bool,
     pub quitting: bool,
@@ -268,13 +272,31 @@ impl App {
         db: Db,
         start_hidden: bool,
     ) -> App {
-        let settings_v = Settings::load(&db);
+        let mut settings_v = Settings::load(&db);
+        // dev/testing aids: `STOWAWAY_THEME=dark|light|glass`, `STOWAWAY_CLARITY=0..100`
+        if let Ok(t) = std::env::var("STOWAWAY_THEME") {
+            settings_v.theme = match t.as_str() {
+                "light" => stowaway_core::config::Theme::Light,
+                "glass" => stowaway_core::config::Theme::Glass,
+                _ => stowaway_core::config::Theme::Dark,
+            };
+        }
+        if let Some(c) = std::env::var("STOWAWAY_CLARITY")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            settings_v.glass_clarity = c / 100.0;
+        }
         let settings: SharedSettings = Arc::new(RwLock::new(settings_v.clone()));
         theme::install_fonts(&cc.egui_ctx);
         theme::set_reduce_motion(settings_v.reduce_motion);
         theme::apply(
             &cc.egui_ctx,
-            theme::palette(settings_v.theme == Theme::Dark, settings_v.accent),
+            theme::palette(
+                settings_v.theme,
+                settings_v.accent,
+                settings_v.glass_clarity,
+            ),
             settings_v.reduce_motion,
             settings_v.ui_scale,
         );
@@ -315,7 +337,6 @@ impl App {
             launchers: stowaway_core::detect::launcher_status(),
             drives_checked: 0.0,
             bigpicture: false,
-            focus_search: false,
             tray,
             loaded_once: false,
             quitting: false,
@@ -330,7 +351,14 @@ impl App {
             settings_v.auto_scan_on_start || first_run,
             settings_v.watch_filesystem,
         );
-        if auto_scan {
+        let dev_mode = ["STOWAWAY_SHOT", "STOWAWAY_BENCH", "STOWAWAY_AUTOPLAY"]
+            .iter()
+            .any(|k| std::env::var_os(k).is_some());
+        let setup_needed = !settings_v.setup_done && !dev_mode && !start_hidden;
+        if setup_needed || std::env::var_os("STOWAWAY_SETUP").is_some() {
+            app.ui.setup = Some(crate::pages::setup::Setup::default());
+        }
+        if auto_scan && app.ui.setup.is_none() {
             app.backend.quick_scan(true);
         }
         if watch {
@@ -338,7 +366,7 @@ impl App {
         }
         app.backend.auto_backup();
         start_gamepad(cc.egui_ctx.clone(), app.backend.tx.clone());
-        if first_run {
+        if first_run && app.ui.setup.is_none() {
             let mut s = app.settings.write();
             s.first_run_done = true;
             s.save(&app.db);
@@ -564,7 +592,9 @@ impl App {
                     } else {
                         format!("Quick scan finished: nothing new ({found} games checked).")
                     };
-                    self.toast(text, ToastKind::Success);
+                    if self.ui.setup.is_none() {
+                        self.toast(text, ToastKind::Success);
+                    }
                 }
                 Msg::DeepDone {
                     dirs,
@@ -711,8 +741,12 @@ impl App {
         if self.bigpicture {
             return;
         }
+        if self.ui.pal_open {
+            return;
+        }
         if ctrl && (pressed(Key::K) || pressed(Key::F)) {
-            self.focus_search = true;
+            self.open_palette();
+            return;
         }
         if ctrl && shift && pressed(Key::S) {
             self.actions.push(Action::QuickScan);
@@ -973,9 +1007,9 @@ impl App {
                 let sw = (bar.width() * 0.34).clamp(220.0, 460.0);
                 let sr =
                     Rect::from_center_size(pos2(bar.center().x, bar.center().y), vec2(sw, 30.0));
-                let focused_id = egui::Id::new("global_search");
-                let has_focus = ctx.memory(|m| m.has_focus(focused_id));
-                let ft = theme::anim(ctx, focused_id.with("f"), has_focus, 0.16);
+                let sid = egui::Id::new("global_search");
+                let sresp = ui.interact(sr, sid, Sense::click());
+                let ft = theme::anim(ctx, sid.with("f"), sresp.hovered(), 0.16);
                 ui.painter().rect_filled(
                     sr,
                     CornerRadius::same(15),
@@ -993,46 +1027,17 @@ impl App {
                     Icon::Search,
                     pal.faint,
                 );
-                let edit_rect = Rect::from_min_max(
-                    pos2(sr.left() + 32.0, sr.top() + 2.0),
-                    pos2(sr.right() - 28.0, sr.bottom() - 2.0),
+                ui.painter().text(
+                    pos2(sr.left() + 36.0, sr.center().y),
+                    Align2::LEFT_CENTER,
+                    "Search your library   Ctrl+K",
+                    FontId::proportional(13.5),
+                    pal.faint,
                 );
-                let mut q = self.q.clone();
-                let te = egui::TextEdit::singleline(&mut q)
-                    .id(focused_id)
-                    .hint_text(egui::RichText::new("Search your library   Ctrl+K").color(pal.faint))
-                    .frame(false)
-                    .desired_width(edit_rect.width())
-                    .margin(vec2(0.0, 5.0));
-                let resp = ui.put(edit_rect, te);
-                if self.focus_search {
-                    resp.request_focus();
-                    self.focus_search = false;
+                if sresp.clicked() {
+                    self.open_palette();
                 }
-                if q != self.q {
-                    self.q = q;
-                    self.view_dirty = true;
-                    if self.page != Page::Library {
-                        self.actions.push(Action::Goto(Page::Library));
-                    }
-                }
-                if !self.q.is_empty() {
-                    let cr = Rect::from_center_size(
-                        pos2(sr.right() - 16.0, sr.center().y),
-                        vec2(18.0, 18.0),
-                    );
-                    let c = ui.interact(cr, egui::Id::new("clear_search"), Sense::click());
-                    crate::icons::paint(
-                        ui.painter(),
-                        cr.shrink(4.0),
-                        Icon::Close,
-                        if c.hovered() { pal.text } else { pal.faint },
-                    );
-                    if c.clicked() {
-                        self.q.clear();
-                        self.view_dirty = true;
-                    }
-                }
+                sresp.on_hover_cursor(egui::CursorIcon::Text);
             });
     }
 
@@ -1042,174 +1047,6 @@ impl App {
             .lock()
             .as_ref()
             .is_some_and(|h| !h.finished.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    fn rail(&mut self, ctx: &egui::Context) {
-        let pal = p();
-        let id = egui::Id::new("rail");
-        let hovered = ctx
-            .pointer_hover_pos()
-            .is_some_and(|p| p.x < 62.0 + 4.0 && p.y > 46.0)
-            || ctx.animate_value_with_time(id.with("w"), 0.0, 0.0) > 0.5;
-        let _ = hovered;
-        let target_open = ctx.pointer_hover_pos().is_some_and(|pos| {
-            let w_now = ctx.animate_value_with_time(id.with("width"), 0.0, 0.0);
-            pos.x < (62.0 + w_now).max(66.0) && pos.y > 46.0
-        });
-        let open_t = theme::anim(ctx, id.with("open"), target_open, 0.18);
-        let width = 62.0 + 142.0 * open_t;
-        ctx.animate_value_with_time(id.with("width"), 142.0 * open_t, 0.0);
-        egui::SidePanel::left("rail")
-            .exact_width(62.0)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(pal.bg1))
-            .show(ctx, |ui| {
-                // The rail expands as an overlay so page content does not reflow.
-                let full = ui.max_rect();
-                let painter = ctx.layer_painter(egui::LayerId::new(
-                    egui::Order::Foreground,
-                    egui::Id::new("rail_overlay"),
-                ));
-                let rect = Rect::from_min_size(full.min, vec2(width, full.height()));
-                painter.rect_filled(rect, CornerRadius::ZERO, pal.bg1);
-                painter.vline(
-                    rect.right() - 0.5,
-                    rect.y_range(),
-                    Stroke::new(1.0, pal.line),
-                );
-                if open_t > 0.01 {
-                    painter.add(
-                        egui::epaint::Shadow {
-                            offset: [6, 0],
-                            blur: 24,
-                            spread: 0,
-                            color: Color32::from_black_alpha((70.0 * open_t) as u8),
-                        }
-                        .as_shape(rect, CornerRadius::ZERO),
-                    );
-                    painter.rect_filled(rect, CornerRadius::ZERO, pal.bg1);
-                    painter.vline(
-                        rect.right() - 0.5,
-                        rect.y_range(),
-                        Stroke::new(1.0, pal.line),
-                    );
-                }
-                let items: [(Icon, &str, Page); 5] = [
-                    (Icon::Home, "Home", Page::Home),
-                    (Icon::Library, "Library", Page::Library),
-                    (Icon::Platforms, "Platforms", Page::Platforms),
-                    (Icon::Discovery, "Discovery", Page::Discovery),
-                    (Icon::Stats, "Statistics", Page::Stats),
-                ];
-                let mut y = rect.top() + 14.0;
-                let review_n = self.review.len();
-                for (icon, label, pg) in items {
-                    let r =
-                        Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(width - 16.0, 42.0));
-                    self.rail_item(
-                        ctx,
-                        &painter,
-                        r,
-                        icon,
-                        label,
-                        pg,
-                        open_t,
-                        if pg == Page::Discovery { review_n } else { 0 },
-                    );
-                    y += 46.0;
-                }
-                let r = Rect::from_min_size(
-                    pos2(rect.left() + 8.0, rect.bottom() - 56.0),
-                    vec2(width - 16.0, 42.0),
-                );
-                self.rail_item(
-                    ctx,
-                    &painter,
-                    r,
-                    Icon::Settings,
-                    "Settings",
-                    Page::Settings,
-                    open_t,
-                    0,
-                );
-            });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn rail_item(
-        &mut self,
-        ctx: &egui::Context,
-        painter: &egui::Painter,
-        r: Rect,
-        icon: Icon,
-        label: &str,
-        pg: Page,
-        open_t: f32,
-        badge: usize,
-    ) {
-        let pal = p();
-        let active = std::mem::discriminant(&self.page) == std::mem::discriminant(&pg)
-            || (pg == Page::Library && matches!(self.page, Page::Details(_)));
-        let id = egui::Id::new(("rail_item", label));
-        let resp = egui::Area::new(id)
-            .order(egui::Order::Foreground)
-            .fixed_pos(r.min)
-            .show(ctx, |ui| {
-                let (rr, resp) = ui.allocate_exact_size(r.size(), Sense::click());
-                let _ = rr;
-                resp
-            });
-        let resp = resp.inner;
-        let hov = theme::anim(ctx, id.with("h"), resp.hovered(), 0.12);
-        let act = theme::anim(ctx, id.with("a"), active, 0.2);
-        painter.rect_filled(
-            r,
-            CornerRadius::same(9),
-            theme::with_alpha(pal.text, (14.0 * hov * (1.0 - act)) as u8),
-        );
-        painter.rect_filled(
-            r,
-            CornerRadius::same(9),
-            theme::with_alpha(pal.accent, (38.0 * act) as u8),
-        );
-        if act > 0.01 {
-            let bar = Rect::from_min_size(
-                pos2(r.left() - 8.0, r.center().y - 11.0 * act),
-                vec2(3.0, 22.0 * act),
-            );
-            painter.rect_filled(bar, CornerRadius::same(2), pal.accent);
-        }
-        let col = theme::mix(theme::mix(pal.dim, pal.text, hov), pal.accent, act);
-        crate::icons::paint(
-            painter,
-            Rect::from_center_size(pos2(r.left() + 25.0, r.center().y), vec2(20.0, 20.0)),
-            icon,
-            col,
-        );
-        if open_t > 0.05 {
-            painter.text(
-                pos2(r.left() + 52.0, r.center().y),
-                Align2::LEFT_CENTER,
-                label,
-                FontId::proportional(14.5),
-                theme::with_alpha(col, (255.0 * open_t) as u8),
-            );
-        }
-        if badge > 0 {
-            let c = pos2(r.left() + 36.0, r.center().y - 10.0);
-            painter.circle_filled(c, 7.0, pal.accent);
-            painter.text(
-                c,
-                Align2::CENTER_CENTER,
-                badge.min(99).to_string(),
-                FontId::proportional(9.5),
-                pal.accent_text,
-            );
-        }
-        if resp.clicked() {
-            self.actions.push(Action::Goto(pg));
-        }
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
 
     fn toasts_ui(&mut self, ctx: &egui::Context) {
@@ -1773,7 +1610,7 @@ impl App {
                 theme::set_reduce_motion(s.reduce_motion);
                 theme::apply(
                     ctx,
-                    theme::palette(s.theme == Theme::Dark, s.accent),
+                    theme::palette(s.theme, s.accent, s.glass_clarity),
                     s.reduce_motion,
                     s.ui_scale,
                 );
@@ -2035,6 +1872,9 @@ pub fn paint_logo(painter: &egui::Painter, r: Rect, color: Color32) {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if p().glass {
+            return [0.0, 0.0, 0.0, 0.0];
+        }
         let c = p().bg0;
         [
             c.r() as f32 / 255.0,
@@ -2086,10 +1926,17 @@ impl App {
         }
         if self.bigpicture {
             crate::pages::bigpicture::ui(self, ctx);
+        } else if self.ui.setup.is_some() {
+            self.resize_borders(ctx);
+            self.title_bar(ctx);
+            let pal = p();
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(pal.bg0))
+                .show(ctx, |ui| crate::pages::setup::ui(self, ui));
         } else {
             self.resize_borders(ctx);
             self.title_bar(ctx);
-            self.rail(ctx);
+            self.dock(ctx);
             let pal = p();
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(pal.bg0))
@@ -2120,6 +1967,7 @@ impl App {
             // startup overlay: a short fade from the brand screen
             self.startup_overlay(ctx);
         }
+        self.palette(ctx);
         self.dialogs(ctx);
         self.toasts_ui(ctx);
         self.run_actions(ctx);
@@ -2268,6 +2116,8 @@ impl App {
             }
             let pg = pages[step];
             self.bigpicture = false;
+            self.ui.pal_open = false;
+            self.ui.setup = None;
             self.dialog = Dialog::None;
             let first = self
                 .games
@@ -2286,6 +2136,19 @@ impl App {
                 "stats" => self.page = Page::Stats,
                 "settings" => self.page = Page::Settings,
                 "bigpicture" => self.bigpicture = true,
+                "setup" => self.ui.setup = Some(crate::pages::setup::Setup::default()),
+                "setup2" => {
+                    self.ui.setup = Some(crate::pages::setup::Setup {
+                        step: 1,
+                        t0: now,
+                        ..Default::default()
+                    })
+                }
+                "palette" => {
+                    self.page = Page::Library;
+                    self.open_palette();
+                    self.ui.pal_q = "cri".into();
+                }
                 "dialog" => {
                     self.page = Page::Library;
                     self.dialog = Dialog::AddGame {

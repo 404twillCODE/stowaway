@@ -4,10 +4,13 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
 };
 use parking_lot::RwLock;
+use stowaway_core::config::Theme;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub dark: bool,
+    /// Translucent window: fills carry alpha and the desktop shows through.
+    pub glass: bool,
     pub bg0: Color32, // window
     pub bg1: Color32, // rail / panels
     pub bg2: Color32, // cards
@@ -33,41 +36,65 @@ pub const ACCENTS: [(&str, Color32); 7] = [
     ("Rose", Color32::from_rgb(0xF2, 0x6B, 0xA6)),
 ];
 
-pub fn palette(dark: bool, accent_ix: usize) -> Palette {
+pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
     let accent = ACCENTS[accent_ix.min(ACCENTS.len() - 1)].1;
-    if dark {
-        Palette {
-            dark,
-            bg0: Color32::from_rgb(0x0A, 0x0C, 0x10),
-            bg1: Color32::from_rgb(0x0F, 0x12, 0x18),
-            bg2: Color32::from_rgb(0x16, 0x1A, 0x22),
-            bg3: Color32::from_rgb(0x20, 0x25, 0x30),
-            line: Color32::from_rgb(0x25, 0x2A, 0x36),
-            text: Color32::from_rgb(0xEC, 0xEE, 0xF3),
-            dim: Color32::from_rgb(0x9B, 0xA3, 0xB4),
-            faint: Color32::from_rgb(0x62, 0x6A, 0x7B),
+    match theme {
+        Theme::Dark => Palette {
+            dark: true,
+            glass: false,
+            bg0: Color32::from_rgb(0x14, 0x16, 0x1C),
+            bg1: Color32::from_rgb(0x1A, 0x1D, 0x25),
+            bg2: Color32::from_rgb(0x1D, 0x20, 0x29),
+            bg3: Color32::from_rgb(0x2A, 0x2F, 0x3D),
+            line: Color32::from_rgb(0x2D, 0x31, 0x3D),
+            text: Color32::from_rgb(0xEC, 0xEE, 0xF4),
+            dim: Color32::from_rgb(0x9A, 0xA1, 0xB4),
+            faint: Color32::from_rgb(0x6E, 0x74, 0x88),
             accent,
-            accent_text: Color32::from_rgb(0x14, 0x10, 0x08),
+            accent_text: Color32::from_rgb(0x10, 0x12, 0x18),
             ok: Color32::from_rgb(0x5C, 0xD6, 0x8A),
             warn: Color32::from_rgb(0xF2, 0xC2, 0x4B),
             danger: Color32::from_rgb(0xF2, 0x62, 0x62),
-        }
-    } else {
-        Palette {
-            dark,
-            bg0: Color32::from_rgb(0xF3, 0xF1, 0xEC),
-            bg1: Color32::from_rgb(0xEA, 0xE7, 0xE0),
-            bg2: Color32::from_rgb(0xFB, 0xFA, 0xF7),
-            bg3: Color32::from_rgb(0xDF, 0xDB, 0xD2),
-            line: Color32::from_rgb(0xD3, 0xCF, 0xC5),
-            text: Color32::from_rgb(0x1B, 0x1D, 0x24),
-            dim: Color32::from_rgb(0x58, 0x5E, 0x6C),
-            faint: Color32::from_rgb(0x8B, 0x90, 0x9C),
+        },
+        Theme::Light => Palette {
+            dark: false,
+            glass: false,
+            bg0: Color32::from_rgb(0xEC, 0xEE, 0xF3),
+            bg1: Color32::from_rgb(0xE3, 0xE6, 0xED),
+            bg2: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            bg3: Color32::from_rgb(0xDF, 0xE2, 0xEA),
+            line: Color32::from_rgb(0xD3, 0xD7, 0xE1),
+            text: Color32::from_rgb(0x16, 0x18, 0x1F),
+            dim: Color32::from_rgb(0x55, 0x5B, 0x6E),
+            faint: Color32::from_rgb(0x8A, 0x90, 0xA2),
             accent: darken(accent, 0.12),
             accent_text: Color32::WHITE,
             ok: Color32::from_rgb(0x1E, 0x9E, 0x57),
             warn: Color32::from_rgb(0xB9, 0x82, 0x0A),
             danger: Color32::from_rgb(0xC8, 0x3A, 0x3A),
+        },
+        Theme::Glass => {
+            // `clarity` 0..1: how much of the desktop shows through. The window gets clearer
+            // than cards, the dock and the palette, so text always sits on enough tint.
+            let k = clarity.clamp(0.0, 1.0);
+            let a = |solid: f32, clear: f32| (solid + (clear - solid) * k).round() as u8;
+            Palette {
+                dark: true,
+                glass: true,
+                bg0: Color32::from_rgba_unmultiplied(0x0C, 0x0E, 0x14, a(238.0, 56.0)),
+                bg1: Color32::from_rgba_unmultiplied(0x10, 0x12, 0x1A, a(240.0, 92.0)),
+                bg2: Color32::from_rgba_unmultiplied(0x1C, 0x20, 0x2C, a(242.0, 130.0)),
+                bg3: Color32::from_rgba_unmultiplied(0x2C, 0x32, 0x44, a(246.0, 168.0)),
+                line: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, a(34.0, 54.0)),
+                text: Color32::from_rgb(0xF4, 0xF6, 0xFB),
+                dim: Color32::from_rgb(0xC0, 0xC6, 0xD6),
+                faint: Color32::from_rgb(0x93, 0x9A, 0xAE),
+                accent,
+                accent_text: Color32::from_rgb(0x10, 0x12, 0x18),
+                ok: Color32::from_rgb(0x5C, 0xD6, 0x8A),
+                warn: Color32::from_rgb(0xF2, 0xC2, 0x4B),
+                danger: Color32::from_rgb(0xF2, 0x62, 0x62),
+            }
         }
     }
 }
@@ -78,7 +105,20 @@ pub fn darken(c: Color32, f: f32) -> Color32 {
 }
 
 pub fn with_alpha(c: Color32, a: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+    let [r, g, b, _] = c.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+/// The same colour with its alpha raised to at least `min`: keeps floating chrome (dock,
+/// palette, toasts) legible when the surrounding theme is see-through.
+pub fn solid(c: Color32, min: u8) -> Color32 {
+    with_alpha(c, c.a().max(min))
+}
+
+/// Like `with_alpha`, but scales by the colour's own alpha so a translucent (glass) surface
+/// colour fades out instead of snapping to a solid veil.
+pub fn veil(c: Color32, a: u8) -> Color32 {
+    with_alpha(c, (a as f32 * c.a() as f32 / 255.0).round() as u8)
 }
 
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -91,18 +131,17 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
         return with_alpha(a, (a.a() as f32 * (1.0 - t)).round() as u8);
     }
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgba_unmultiplied(
-        l(a.r(), b.r()),
-        l(a.g(), b.g()),
-        l(a.b(), b.b()),
-        l(a.a(), b.a()),
-    )
+    let [ar, ag, ab, aa] = a.to_srgba_unmultiplied();
+    let [br, bg, bb, ba] = b.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(l(ar, br), l(ag, bg), l(ab, bb), l(aa, ba))
 }
 
 static CURRENT: RwLock<Option<Palette>> = RwLock::new(None);
 
 pub fn p() -> Palette {
-    CURRENT.read().unwrap_or_else(|| palette(true, 0))
+    CURRENT
+        .read()
+        .unwrap_or_else(|| palette(Theme::Dark, 0, 0.5))
 }
 
 pub fn set_palette(pal: Palette) {

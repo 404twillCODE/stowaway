@@ -6,4 +6,5 @@ pub mod home;
 pub mod library;
 pub mod platforms;
 pub mod settings;
+pub mod setup;
 pub mod stats;

@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum Theme {
     Dark,
     Light,
+    /// See-through window; how clear is `Settings::glass_clarity`.
+    Glass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +86,10 @@ pub struct Settings {
     pub discord_enabled: bool,
     pub discord_client_id: String,
     pub first_run_done: bool,
+    /// How see-through the Glass theme is: 0 = nearly solid, 1 = as clear as is readable.
+    pub glass_clarity: f32,
+    /// Whether the guided first-run setup (theme + library search) has been completed.
+    pub setup_done: bool,
 }
 
 impl Default for Settings {
@@ -91,7 +97,7 @@ impl Default for Settings {
         Settings {
             emulators: Vec::new(),
             theme: Theme::Dark,
-            accent: 0,
+            accent: 3,
             reduce_motion: false,
             ui_scale: 1.0,
             view_mode: ViewMode::Grid,
@@ -114,6 +120,8 @@ impl Default for Settings {
             discord_enabled: false,
             discord_client_id: String::new(),
             first_run_done: false,
+            glass_clarity: 0.5,
+            setup_done: false,
         }
     }
 }
@@ -154,12 +162,28 @@ mod tests {
         assert_eq!(s.theme, Theme::Light);
         assert!(s.auto_scan_on_start);
         assert!(s.check_updates_on_start);
+        // settings saved before the glass theme and setup page existed still load
+        assert!(!s.setup_done);
+        assert!((s.glass_clarity - 0.5).abs() < f32::EPSILON);
+    }
+    #[test]
+    fn glass_theme_round_trips() {
+        let db = Db::open_memory().unwrap();
+        let s = Settings {
+            theme: Theme::Glass,
+            glass_clarity: 0.8,
+            ..Settings::default()
+        };
+        s.save(&db);
+        let l = Settings::load(&db);
+        assert_eq!(l.theme, Theme::Glass);
+        assert!((l.glass_clarity - 0.8).abs() < f32::EPSILON);
     }
     #[test]
     fn garbage_blob_falls_back() {
         let db = Db::open_memory().unwrap();
         db.setting_set("settings", "{{{").unwrap();
-        assert_eq!(Settings::load(&db).accent, 0);
+        assert_eq!(Settings::load(&db).accent, 3);
     }
 
     #[test]
