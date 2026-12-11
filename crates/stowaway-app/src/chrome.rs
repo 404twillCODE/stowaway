@@ -379,12 +379,22 @@ impl App {
                 ui.painter()
                     .rect_filled(srr, CornerRadius::same(19), glass2);
                 let active_q = !self.q.is_empty();
+                // idle: icon and "Search" sit together in the middle of the pill
+                let idle_font = FontId::proportional(13.5);
+                let idle_w = ui
+                    .painter()
+                    .layout_no_wrap("Search".into(), idle_font.clone(), pal.text)
+                    .size()
+                    .x;
+                let group_w = 15.0 + 8.0 + idle_w;
+                let icon_x = if active_q {
+                    srr.left() + 17.0
+                } else {
+                    srr.center().x - group_w / 2.0 + 7.5
+                };
                 crate::icons::paint(
                     ui.painter(),
-                    Rect::from_center_size(
-                        pos2(srr.left() + 17.0, srr.center().y),
-                        vec2(15.0, 15.0),
-                    ),
+                    Rect::from_center_size(pos2(icon_x, srr.center().y), vec2(15.0, 15.0)),
                     Icon::Search,
                     theme::mix(pal.faint, pal.text, st),
                 );
@@ -416,26 +426,12 @@ impl App {
                     }
                 } else {
                     ui.painter().text(
-                        pos2(srr.left() + 32.0, srr.center().y),
+                        pos2(icon_x + 15.0 / 2.0 + 8.0, srr.center().y),
                         Align2::LEFT_CENTER,
                         "Search",
-                        FontId::proportional(13.5),
+                        idle_font,
                         theme::mix(pal.dim, pal.text, st),
                     );
-                    if search_w > 120.0 {
-                        let kr = Rect::from_center_size(
-                            pos2(srr.right() - 30.0, srr.center().y),
-                            vec2(46.0, 18.0),
-                        );
-                        ui.painter().rect_filled(kr, CornerRadius::same(6), glass);
-                        ui.painter().text(
-                            kr.center(),
-                            Align2::CENTER_CENTER,
-                            "Ctrl K",
-                            FontId::proportional(10.0),
-                            pal.faint,
-                        );
-                    }
                 }
                 if sresp.clicked() && !cleared {
                     self.open_palette();

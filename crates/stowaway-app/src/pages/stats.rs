@@ -18,7 +18,8 @@ const RANGES: [(&str, i64); 4] = [
 pub fn ui(app: &mut App, ui: &mut Ui) {
     let pal = p();
     let games = app.games.clone();
-    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin { left: 40, right: 40, top: crate::chrome::TOP_PAD as i8, bottom: 80 })
             .show(ui, |ui| {

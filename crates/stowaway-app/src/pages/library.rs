@@ -99,6 +99,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             egui::ScrollArea::vertical()
                 .id_salt(("scroll", app.page_t0.to_bits()))
                 .drag_to_scroll(false)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])
                 .show_rows(ui, row_h, rows, |ui, range| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
@@ -127,6 +128,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             egui::ScrollArea::vertical()
                 .id_salt(("scroll", app.page_t0.to_bits()))
                 .drag_to_scroll(false)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])
                 .show_rows(ui, rh, view.len() + 2, |ui, range| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -169,7 +171,7 @@ fn platform_dropdown(app: &mut App, ui: &mut Ui) -> bool {
         .selected_text(
             egui::RichText::new(selected.map_or("All platforms", Platform::label)).color(pal.text),
         )
-        .width(150.0)
+        .width(130.0)
         .show_ui(ui, |ui| {
             ui.selectable_value(
                 &mut selected,
@@ -246,10 +248,28 @@ fn edit_platform_order(app: &mut App, ui: &mut Ui) -> bool {
     true
 }
 
+/// One look for every control in the toolbar: 28px tall, pill-shaped, same type size, so the
+/// dropdowns and buttons match the chips beside them.
+fn toolbar_style(ui: &mut Ui) {
+    let pal = p();
+    let st = ui.style_mut();
+    st.spacing.interact_size.y = 28.0;
+    st.spacing.button_padding = vec2(12.0, 4.0);
+    st.override_font_id = Some(egui::FontId::proportional(13.0));
+    let w = &mut st.visuals.widgets;
+    for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        v.corner_radius = egui::CornerRadius::same(14);
+        v.expansion = 0.0;
+    }
+    w.inactive.weak_bg_fill = pal.bg2;
+    w.inactive.bg_fill = pal.bg2;
+}
+
 fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
     let mut dirty = false;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        toolbar_style(ui);
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
         ui.label(w::dim("Sort by"));
         for (k, l) in [
             (SortKey::LastPlayed, "Recently played"),
@@ -283,7 +303,7 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
                 ui.label(w::dim("Card size"));
                 let mut cs = app.settings.read().card_size;
                 let r = ui.add_sized(
-                    [110.0, 20.0],
+                    [90.0, 20.0],
                     egui::Slider::new(&mut cs, 0.7..=1.5).show_value(false),
                 );
                 if r.changed() {
@@ -311,7 +331,8 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
 fn filter_bar(app: &mut App, ui: &mut Ui) {
     let mut dirty = false;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        toolbar_style(ui);
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
         let mut vm = app.settings.read().view_mode;
         for (m, ic, tip) in [
             (ViewMode::Grid, Icon::Grid, "Grid"),
@@ -336,7 +357,7 @@ fn filter_bar(app: &mut App, ui: &mut Ui) {
                         .clone()
                         .unwrap_or_else(|| "All genres".into()),
                 )
-                .width(150.0)
+                .width(130.0)
                 .show_ui(ui, |ui| {
                     if ui
                         .selectable_label(app.filters.genre.is_none(), "All genres")
@@ -363,7 +384,7 @@ fn filter_bar(app: &mut App, ui: &mut Ui) {
                 Avail::Installed => "Installed",
                 Avail::Unavailable => "Unavailable",
             })
-            .width(150.0)
+            .width(130.0)
             .show_ui(ui, |ui| {
                 for (a, l) in [
                     (Avail::All, "Any availability"),

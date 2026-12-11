@@ -602,6 +602,7 @@ pub fn card_strip(
     });
     egui::ScrollArea::horizontal()
         .drag_to_scroll(false)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .id_salt(id)
         .auto_shrink([false, true])
         .show(ui, |ui| {
