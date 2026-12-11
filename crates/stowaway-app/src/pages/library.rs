@@ -208,18 +208,24 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
         ui.add_space(8.0);
         dirty |= platform_dropdown(app, ui);
         ui.add_space(8.0);
-        ui.label(w::dim("Card size"));
-        let mut cs = app.settings.read().card_size;
-        let r = ui.add_sized(
-            [110.0, 20.0],
-            egui::Slider::new(&mut cs, 0.7..=1.5).show_value(false),
+        ui.allocate_ui_with_layout(
+            vec2(180.0, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.label(w::dim("Card size"));
+                let mut cs = app.settings.read().card_size;
+                let r = ui.add_sized(
+                    [110.0, 20.0],
+                    egui::Slider::new(&mut cs, 0.7..=1.5).show_value(false),
+                );
+                if r.changed() {
+                    app.settings.write().card_size = cs;
+                }
+                if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                    app.actions.push(Action::SaveSettings);
+                }
+            },
         );
-        if r.changed() {
-            app.settings.write().card_size = cs;
-        }
-        if r.drag_stopped() || (r.changed() && !r.dragged()) {
-            app.actions.push(Action::SaveSettings);
-        }
         ui.add_space(8.0);
         if w::chip(ui, if *more { "Less" } else { "More" }, *more).clicked() {
             *more = !*more;
