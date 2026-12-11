@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-11
+
+### Fixed
+- List and Compact library views no longer leave a blank band at the end or jump while scrolling; grid row spacing is exact too.
+- Tray Quit and Quick scan now work while the window is hidden in the tray.
+- Window position restore accounts for display scaling when checking the saved spot is on screen.
+- Very long game titles are cut off with an ellipsis on the Details and Big Picture screens instead of overflowing.
+
+### Changed
+- Statistics and Discovery reuse recent database reads instead of querying on every frame.
+- The game process tracker checks every 3 seconds instead of 1.5 while a game is running.
+
 ## [0.1.9] - 2026-12-11
 
 ### Added
