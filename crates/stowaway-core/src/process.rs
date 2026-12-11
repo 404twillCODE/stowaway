@@ -353,7 +353,7 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
         );
         // Poll quickly while something is active, lazily when idle.
         let interval = if busy || !active.is_empty() {
-            Duration::from_millis(1500)
+            Duration::from_millis(3000)
         } else {
             Duration::from_secs(6)
         };

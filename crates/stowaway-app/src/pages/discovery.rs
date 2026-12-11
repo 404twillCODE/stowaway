@@ -53,8 +53,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             ui.add_space(14.0);
 
             // ---- folders & exclusions
-            let roots = app.db.scan_roots().unwrap_or_default();
-            let excl = app.db.exclusions().unwrap_or_default();
+            let now_f = ui.input(|i| i.time);
+            let roots = app.cached("scan_roots", now_f, |db| db.scan_roots().unwrap_or_default());
+            let excl = app.cached("exclusions", now_f, |db| db.exclusions().unwrap_or_default());
             ui.columns(2, |cols| {
                 w::card_frame().show(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
@@ -124,7 +125,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             ui.add_space(14.0);
 
             // ---- history
-            let hist = app.db.scan_history(8).unwrap_or_default();
+            let hist = app.cached("scan_history", now_f, |db| db.scan_history(8).unwrap_or_default());
             if !hist.is_empty() {
                 w::card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());

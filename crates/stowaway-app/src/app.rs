@@ -305,6 +305,9 @@ pub struct UiState {
     pub stats_range: usize,
     pub settings_tab: usize,
     pub art_cache_bytes: Option<u64>,
+    /// Short-lived cache of read-only database queries made while drawing pages.
+    pub qcache: HashMap<String, (u64, f64, Box<dyn std::any::Any>)>,
+    pub qgen: u64,
     pub last_art_size_check: f64,
     #[allow(dead_code)]
     pub home_pick: Option<i64>,
@@ -507,6 +510,7 @@ impl App {
     // ------------------------------------------------------------ data
 
     pub fn reload(&mut self) {
+        self.ui.qgen += 1;
         match self.db.load_games() {
             Ok(g) => {
                 self.blobs = g.iter().map(build_blob).collect();
@@ -781,7 +785,10 @@ impl App {
                         self.quitting = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                    TrayCmd::QuickScan => self.backend.quick_scan(false),
+                    TrayCmd::QuickScan => {
+                        self.window_hidden = false;
+                        self.backend.quick_scan(false);
+                    }
                     TrayCmd::Launch(id) => self.actions.push(Action::Play(id)),
                 },
                 Msg::Pad(pad) => crate::pages::bigpicture::on_pad(self, ctx, pad),
@@ -1236,8 +1243,32 @@ impl App {
 
     // ------------------------------------------------------------ actions
 
+    /// Runs a read-only query at most once per few seconds, and again after any data change.
+    pub fn cached<T: Clone + 'static>(
+        &mut self,
+        key: &str,
+        now: f64,
+        f: impl FnOnce(&stowaway_core::db::Db) -> T,
+    ) -> T {
+        if let Some((g, t, v)) = self.ui.qcache.get(key) {
+            if *g == self.ui.qgen && now - *t < 3.0 {
+                if let Some(v) = v.downcast_ref::<T>() {
+                    return v.clone();
+                }
+            }
+        }
+        let v = f(&self.db);
+        self.ui
+            .qcache
+            .insert(key.to_string(), (self.ui.qgen, now, Box::new(v.clone())));
+        v
+    }
+
     fn run_actions(&mut self, ctx: &egui::Context) {
         let actions = std::mem::take(&mut self.actions);
+        if !actions.is_empty() {
+            self.ui.qgen += 1;
+        }
         for a in actions {
             self.handle(ctx, a);
         }

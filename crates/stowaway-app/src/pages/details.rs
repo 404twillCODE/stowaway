@@ -68,10 +68,13 @@ pub fn ui(app: &mut App, ui: &mut Ui, id: i64) {
                             );
                         }
                         None => {
-                            cui.label(
-                                egui::RichText::new(g.display_title())
-                                    .font(theme::heading(36.0))
-                                    .color(pal.text),
+                            cui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(g.display_title())
+                                        .font(theme::heading(36.0))
+                                        .color(pal.text),
+                                )
+                                .truncate(),
                             );
                         }
                     }

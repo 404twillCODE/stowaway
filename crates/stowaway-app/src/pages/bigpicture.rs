@@ -106,7 +106,20 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
         let g = &games[s[app.ui.bp_index]];
         let rs = app.run_state(g.id);
         // title block
-        p2.text(pos2(full.left() + 80.0, full.top() + 90.0), Align2::LEFT_TOP, g.display_title(), theme::heading(54.0), pal.text);
+        let title_font = theme::heading(54.0);
+        let max_w = (full.width() - 160.0).max(200.0);
+        let mut title: String = g.display_title().to_string();
+        if ui.fonts(|f| f.layout_no_wrap(title.clone(), title_font.clone(), pal.text).size().x) > max_w {
+            while title.chars().count() > 1 {
+                title.pop();
+                let t = format!("{}…", title.trim_end());
+                if ui.fonts(|f| f.layout_no_wrap(t, title_font.clone(), pal.text).size().x) <= max_w {
+                    break;
+                }
+            }
+            title = format!("{}…", title.trim_end());
+        }
+        p2.text(pos2(full.left() + 80.0, full.top() + 90.0), Align2::LEFT_TOP, title, title_font, pal.text);
         let sub = format!("{}   ·   {}", g.primary_platform().label(), if g.total_playtime() > 0 { format!("{} played", stowaway_core::util::human_duration(g.total_playtime())) } else { "Not played yet".into() });
         p2.text(pos2(full.left() + 82.0, full.top() + 160.0), Align2::LEFT_TOP, sub, FontId::proportional(20.0), pal.dim);
         let label = match rs {

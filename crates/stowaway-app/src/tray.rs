@@ -46,8 +46,12 @@ pub fn create(ctx: egui::Context, tx: Sender<Msg>) -> Option<TrayHandle> {
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             let cmd = ids.lock().get(&e.id.0).cloned();
             if let Some(cmd) = cmd {
-                // Showing the window must happen here: a hidden window never runs its update loop.
-                if matches!(cmd, TrayCmd::Show | TrayCmd::Launch(_)) {
+                // Showing the window must happen here: a hidden window never runs its update loop, so
+                // Quit and Quick scan also need it visible to be handled at all.
+                if matches!(
+                    cmd,
+                    TrayCmd::Show | TrayCmd::Launch(_) | TrayCmd::Quit | TrayCmd::QuickScan
+                ) {
                     crate::win::show_window();
                 }
                 if let TrayCmd::Launch(id) = cmd {

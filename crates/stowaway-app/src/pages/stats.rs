@@ -33,7 +33,10 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 });
                 let days = RANGES[app.ui.stats_range.min(3)].1;
                 let since = now_ts() - days * 86400;
-                let sessions = app.db.sessions_since(since).unwrap_or_default();
+                let now_f = ui.input(|i| i.time);
+                let sessions = app.cached(&format!("sessions{}", app.ui.stats_range.min(3)), now_f, |db| {
+                    db.sessions_since(since).unwrap_or_default()
+                });
                 let owned: Vec<&Game> = games
                     .iter()
                     .filter(|g| g.installs.iter().any(|i| i.status == InstallStatus::Confirmed))

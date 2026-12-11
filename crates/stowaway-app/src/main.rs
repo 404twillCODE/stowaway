@@ -174,12 +174,15 @@ fn saved_window(s: &stowaway_core::config::Settings) -> Option<(f32, f32, f32, f
     if w < 940.0 || h < 600.0 {
         return None;
     }
+    // The saved rect is in points; the desktop metrics are in pixels.
+    let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0;
+    let scale = if scale >= 0.5 { scale } else { 1.0 };
     let (vx, vy, vw, vh) = unsafe {
         (
-            GetSystemMetrics(SM_XVIRTUALSCREEN) as f32,
-            GetSystemMetrics(SM_YVIRTUALSCREEN) as f32,
-            GetSystemMetrics(SM_CXVIRTUALSCREEN) as f32,
-            GetSystemMetrics(SM_CYVIRTUALSCREEN) as f32,
+            GetSystemMetrics(SM_XVIRTUALSCREEN) as f32 / scale,
+            GetSystemMetrics(SM_YVIRTUALSCREEN) as f32 / scale,
+            GetSystemMetrics(SM_CXVIRTUALSCREEN) as f32 / scale,
+            GetSystemMetrics(SM_CYVIRTUALSCREEN) as f32 / scale,
         )
     };
     let on_screen = x >= vx - 8.0 && y >= vy - 8.0 && x <= vx + vw - 200.0 && y <= vy + vh - 120.0;

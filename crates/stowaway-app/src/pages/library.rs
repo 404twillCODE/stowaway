@@ -90,10 +90,12 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let target = 150.0 * app.settings.read().card_size.clamp(0.7, 1.5);
             let cols = (((avail + gap) / (target + gap)).floor() as usize).max(2);
             let cw = (avail - gap * (cols as f32 - 1.0)) / cols as f32;
-            let row_h = cw * 1.5 + 50.0 + gap + 10.0;
+            let row_h = cw * 1.5 + 50.0;
             let real_rows = view.len().div_ceil(cols);
             // one extra empty row so the last games can scroll clear of the floating dock
             let rows = real_rows + 1;
+            // show_rows reads the row gap from this ui, so set it to the real gap first
+            ui.spacing_mut().item_spacing.y = gap;
             egui::ScrollArea::vertical()
                 .id_salt(("scroll", app.page_t0.to_bits()))
                 .drag_to_scroll(false)
@@ -120,7 +122,8 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         }
         ViewMode::List | ViewMode::Compact => {
             let compact = mode == ViewMode::Compact;
-            let rh = if compact { 34.0 } else { 62.0 } + 4.0;
+            let rh = if compact { 34.0 } else { 62.0 };
+            ui.spacing_mut().item_spacing.y = 4.0;
             egui::ScrollArea::vertical()
                 .id_salt(("scroll", app.page_t0.to_bits()))
                 .drag_to_scroll(false)
@@ -129,7 +132,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for i in range {
                         if i >= view.len() {
-                            ui.add_space(rh - 4.0);
+                            ui.add_space(rh);
                             continue;
                         }
                         ui.horizontal(|ui| {
