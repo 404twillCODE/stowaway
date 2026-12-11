@@ -9,8 +9,7 @@ use crate::theme::{self, p, with_alpha};
 use crate::widgets as w;
 use chrono::Timelike;
 use eframe::egui::{
-    self, epaint::TextShape, pos2, vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense,
-    Ui,
+    self, epaint::TextShape, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, Sense, Ui,
 };
 use std::sync::Arc;
 use stowaway_core::model::*;
@@ -145,8 +144,8 @@ fn headline(ui: &Ui, rect: Rect, text: &str, age: f32, col: Color32) {
         let tw = gs.iter().map(|g| g.size().x).sum::<f32>();
         (gs, tw)
     };
-    let (mut gs, mut tw) = measure(68.0);
-    for size in [56.0, 46.0, 38.0] {
+    let (mut gs, mut tw) = measure(48.0);
+    for size in [42.0, 36.0, 30.0] {
         if tw <= rect.width() {
             break;
         }
@@ -174,103 +173,57 @@ fn headline(ui: &Ui, rect: Rect, text: &str, age: f32, col: Color32) {
     }
 }
 
-/// The big outlined time-of-day word behind the greeting.
-fn ghost_word(ui: &Ui, pos: Pos2, text: &str, age: f32, wob: f32) {
-    let pal = p();
-    let painter = ui.painter();
-    let intro = if theme::reduced() {
-        1.0
-    } else {
-        (age / 0.8).clamp(0.0, 1.0)
-    };
-    let e = 1.0 - (1.0 - intro) * (1.0 - intro);
-    let angle = ((-5.0 * (1.0 - e)) + (-1.0 + 2.0 * wob)).to_radians();
-    let font = theme::heading(150.0);
-    let up = text.to_uppercase();
-    let pos = pos + vec2(0.0, -7.0 * wob + (1.0 - e) * 18.0);
-    let line = theme::mix(pal.bg0, pal.text, if pal.dark { 0.18 } else { 0.2 });
-    let g = painter.layout_no_wrap(up.clone(), font.clone(), line);
-    for (dx, dy) in [
-        (1.6, 0.0),
-        (-1.6, 0.0),
-        (0.0, 1.6),
-        (0.0, -1.6),
-        (1.1, 1.1),
-        (-1.1, -1.1),
-        (1.1, -1.1),
-        (-1.1, 1.1),
-    ] {
-        let mut s = TextShape::new(pos + vec2(dx, dy), g.clone(), line).with_angle(angle);
-        s.opacity_factor = e;
-        painter.add(s);
+/// Real artwork for the featured game, with plain text and readable controls.
+fn game_hero(app: &mut App, ui: &mut Ui, g: &Game, t: f32, amb: bool) {
+    let ctx = ui.ctx().clone();
+    let r = block(ui, 280.0).shrink2(vec2(SIDE, 0.0));
+    ui.painter()
+        .rect_filled(r, CornerRadius::same(16), Color32::from_rgb(18, 20, 28));
+    if let Some(art) = app.background(&ctx, g).or_else(|| app.cover(&ctx, g)) {
+        w::image_cover(ui.painter(), r, &art, 1.0, 16, 0.35);
+        // A neutral veil keeps text readable on bright artwork in every theme.
+        ui.painter()
+            .rect_filled(r, CornerRadius::same(16), Color32::from_black_alpha(120));
     }
-    // hollow the inside with the page colour (the Glass theme keeps a faint fill instead)
-    let fill = if pal.glass {
-        theme::wash(0.039)
-    } else {
-        pal.bg0
-    };
-    let gi = painter.layout_no_wrap(up, font, fill);
-    let mut s = TextShape::new(pos, gi, fill).with_angle(angle);
-    s.opacity_factor = e;
-    painter.add(s);
-}
-
-/// A title set as a logo: a vertical colour gradient built from clipped bands.
-fn title_logo(ui: &Ui, center: Pos2, title: &str, size: f32, hue: f32, appear: f32) {
-    let painter = ui.painter();
-    let g = painter.layout_no_wrap(title.to_uppercase(), theme::heading(size), Color32::WHITE);
-    let rect = Rect::from_center_size(center, g.size());
-    let (light, deep) = (
-        w::hsl(hue - 10.0, 0.92, 0.74),
-        w::hsl(hue + 30.0, 0.8, 0.48),
-    );
-    // soft glow behind
-    let glow_c = w::hsl(hue, 0.85, 0.55);
-    for i in 0..9 {
-        let k = i as f32 / 8.0;
-        let r = Rect::from_center_size(
-            center,
-            vec2(rect.width() * (0.62 + 0.46 * k), 120.0 + 70.0 * k),
+    let max_width = (r.width() - 64.0).min(900.0);
+    let mut size = 52.0;
+    let title = loop {
+        let galley = ui.painter().layout(
+            g.display_title().to_string(),
+            theme::heading(size),
+            Color32::WHITE,
+            max_width,
         );
-        painter.rect_filled(
-            r,
-            CornerRadius::same(((r.height() / 2.0) as u8).min(250)),
-            with_alpha(glow_c, (7.0 * appear) as u8),
-        );
-    }
-    let bands = 8;
-    for b in 0..bands {
-        let t = b as f32 / (bands - 1) as f32;
-        let top = rect.top() + rect.height() * b as f32 / bands as f32;
-        let bot = if b == bands - 1 {
-            rect.bottom() + 40.0
-        } else {
-            rect.top() + rect.height() * (b + 1) as f32 / bands as f32
-        };
-        let col = theme::mix(light, deep, t);
-        let clip = Rect::from_min_max(
-            pos2(rect.left() - 20.0, top),
-            pos2(rect.right() + 20.0, bot),
-        );
-        painter
-            .with_clip_rect(clip)
-            .galley_with_override_text_color(
-                rect.min,
-                g.clone(),
-                with_alpha(col, (255.0 * appear) as u8),
-            );
-    }
-}
-
-fn pick_title_size(title_len: usize, avail: f32) -> f32 {
-    let est = |s: f32| 0.64 * s * title_len as f32;
-    for s in [112.0, 96.0, 80.0, 64.0, 48.0] {
-        if est(s) <= avail {
-            return s;
+        if galley.size().y <= 112.0 || size <= 24.0 {
+            break galley;
         }
+        size -= 4.0;
+    };
+    let title_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 90.0), title.size());
+    ui.painter().galley(title_rect.min, title, Color32::WHITE);
+    let title_response = ui.interact(title_rect, egui::Id::new("hero_title"), Sense::click());
+    if title_response.clicked() {
+        app.actions.push(Action::Goto(Page::Details(g.id)));
     }
-    40.0
+    title_response.on_hover_cursor(egui::CursorIcon::PointingHand);
+
+    let mut meta = vec![g.primary_platform().label().to_string()];
+    if let Some(lp) = g.last_played {
+        meta.push(format!("played {}", rel_time(lp)));
+    }
+    if g.total_playtime() > 0 {
+        meta.push(format!("{} total", human_duration(g.total_playtime())));
+    }
+    ui.painter().text(
+        pos2(r.center().x, r.top() + 166.0),
+        Align2::CENTER_CENTER,
+        meta.join("  ·  "),
+        FontId::proportional(14.0),
+        Color32::from_gray(225),
+    );
+    let buttons =
+        Rect::from_center_size(pos2(r.center().x, r.bottom() - 53.0), vec2(r.width(), 54.0));
+    hero_buttons(app, ui, buttons, g, t, amb);
 }
 
 pub fn ui(app: &mut App, ui: &mut Ui) {
@@ -307,15 +260,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 return;
             }
 
-            // the big outlined word, behind everything
-            let wob = if theme::reduced() {
-                0.5
-            } else {
-                0.5 - 0.5 * ((now_t / 10.0) * std::f64::consts::TAU).cos() as f32
-            };
-            ghost_word(ui, origin + vec2(30.0, 84.0), kick, age, wob);
-
-            ui.add_space(TOP_PAD + 14.0);
+            ui.add_space(TOP_PAD + 8.0);
             // kicker
             let r = block(ui, 20.0);
             ui.painter().text(
@@ -325,83 +270,33 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 FontId::new(13.0, egui::FontFamily::Name("display".into())),
                 pal.accent,
             );
-            ui.add_space(10.0);
+            ui.add_space(4.0);
             // headline
-            let r = block(ui, 78.0);
+            let r = block(ui, 56.0);
             let inner = Rect::from_center_size(r.center(), vec2(full_w - SIDE * 2.0, r.height()));
             headline(ui, inner, &head, age, pal.text);
             // sub-line
-            let r = block(ui, 30.0);
+            let r = block(ui, 24.0);
             let a = (((age - 0.7) / 0.5).clamp(0.0, 1.0) * 255.0) as u8;
             ui.painter().text(
                 r.center() + vec2(0.0, (1.0 - a as f32 / 255.0) * 10.0),
                 Align2::CENTER_CENTER,
                 sub,
-                FontId::proportional(18.0),
+                FontId::proportional(15.0),
                 with_alpha(pal.dim, if theme::reduced() { 255 } else { a }),
             );
 
-            // ---- hero: the most recent game, set as its title logo
+            // ---- hero: plain title over the same game's real artwork.
             let fid = featured(app);
             let hero = fid
                 .and_then(|id| games.iter().find(|g| g.id == id))
                 .or_else(|| visible.first().copied());
             let Some(g) = hero else { return };
-            ui.add_space(14.0);
-            let r = block(ui, 196.0);
-            let appear = if theme::reduced() {
-                1.0
-            } else {
-                ((age - 0.5) / 0.6).clamp(0.0, 1.0)
-            };
-            let hue = (w::hash_str(g.display_title()) % 360) as f32;
-            match app.logo(&ctx, g) {
-                Some(l) => {
-                    let max = vec2((full_w - SIDE * 2.0).min(560.0), 170.0);
-                    let s = (max.x / l.size.x).min(max.y / l.size.y).min(2.0);
-                    let lr = Rect::from_center_size(r.center(), l.size * s);
-                    ui.painter().image(
-                        l.id,
-                        lr,
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::from_white_alpha((255.0 * l.fade * appear) as u8),
-                    );
-                }
-                None => {
-                    let size =
-                        pick_title_size(g.display_title().chars().count(), full_w - SIDE * 2.0);
-                    title_logo(ui, r.center(), g.display_title(), size, hue, appear);
-                }
-            }
-            let hover_logo = ui.interact(r, egui::Id::new("hero_logo"), Sense::click());
-            if hover_logo.clicked() {
-                app.actions.push(Action::Goto(Page::Details(g.id)));
-            }
-            hover_logo.on_hover_cursor(egui::CursorIcon::PointingHand);
-
-            // meta line
-            let mut meta = vec![g.primary_platform().label().to_string()];
-            if let Some(lp) = g.last_played {
-                meta.push(format!("played {}", rel_time(lp)));
-            }
-            if g.total_playtime() > 0 {
-                meta.push(format!("{} total", human_duration(g.total_playtime())));
-            }
-            let r = block(ui, 30.0);
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                meta.join("  ·  "),
-                FontId::proportional(15.0),
-                pal.dim,
-            );
-            ui.add_space(8.0);
-            // buttons
-            let r = block(ui, 54.0);
-            hero_buttons(app, ui, r, g, now_t as f32, amb);
+            ui.add_space(12.0);
+            game_hero(app, ui, g, now_t as f32, amb);
 
             // ---- stats
-            ui.add_space(46.0);
+            ui.add_space(24.0);
             stats_row(ui, &visible, full_w, age);
 
             // ---- continue playing: three flat cards, never the hero itself
@@ -413,7 +308,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             recent.sort_by_key(|x| std::cmp::Reverse(x.last_played));
             let cont: Vec<&Game> = recent.iter().take(3).copied().collect();
             if !cont.is_empty() {
-                ui.add_space(52.0);
+                ui.add_space(26.0);
                 section_label(ui, "Continue playing");
                 ui.add_space(20.0);
                 continue_row(app, ui, &cont, full_w, cx);
@@ -603,17 +498,14 @@ fn hero_buttons(app: &mut App, ui: &mut Ui, r: Rect, g: &Game, t: f32, amb: bool
     let resp = ui.interact(det_r, id, Sense::click());
     let hv = theme::anim(&ctx, id.with("h"), resp.hovered(), 0.14);
     let dr = det_r.expand(3.0 * hv);
-    ui.painter().rect_filled(
-        dr,
-        CornerRadius::same(27),
-        theme::wash(if pal.dark { 0.09 } else { 0.075 }),
-    );
+    ui.painter()
+        .rect_filled(dr, CornerRadius::same(27), Color32::from_black_alpha(150));
     ui.painter().text(
         dr.center(),
         Align2::CENTER_CENTER,
         "Details",
         theme::heading(15.0),
-        pal.text,
+        Color32::WHITE,
     );
     if resp.clicked() {
         app.actions.push(Action::Goto(Page::Details(g.id)));

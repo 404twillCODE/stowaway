@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-11
+
+### Changed
+- Show the featured game's real artwork behind a plain title on Home, with readable controls and a neutral fallback when art is unavailable.
+- Remove the oversized outlined text behind the greeting and tighten the Home spacing.
+- Compact the top navigation clearance and Library controls. Wide windows show platform tabs beside the heading; narrower windows retain a short separate row so more games fit on screen.
+
+## [0.1.5] - 2026-12-11
+
+### Changed
+- Fit more library cards on wide windows and add an adjustable card-size slider to the Library.
+
 ## [0.1.4] - 2026-12-11
 
 ### Changed

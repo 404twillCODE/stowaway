@@ -13,7 +13,7 @@ use stowaway_core::model::InstallStatus;
 /// Space kept clear at the bottom of scrolling pages.
 pub const DOCK_H: f32 = 36.0;
 /// Space reserved at the top of every page for the floating top bar.
-pub const TOP_PAD: f32 = 100.0;
+pub const TOP_PAD: f32 = 72.0;
 
 impl App {
     pub fn open_palette(&mut self) {
