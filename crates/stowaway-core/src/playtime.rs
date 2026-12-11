@@ -179,11 +179,22 @@ pub fn parse_rows(value: &Value) -> Result<Vec<Record>, String> {
                     .as_str()
                     .ok_or_else(|| format!("Row {} needs a platform", index + 1))?,
             )?;
-            let seconds = numeric(&row["seconds"])
-                .or_else(|| numeric(&row["minutes"]).map(|n| n * 60.0))
-                .or_else(|| numeric(&row["hours"]).map(|n| n * 3600.0))
-                .ok_or_else(|| format!("Row {} needs seconds, minutes, or hours", index + 1))?;
-            if !seconds.is_finite() || seconds < 0.0 || seconds > i64::MAX as f64 {
+            let units: Vec<_> = [("seconds", 1.0), ("minutes", 60.0), ("hours", 3600.0)]
+                .into_iter()
+                .filter(|(key, _)| {
+                    !row[key].is_null() && !row[key].as_str().is_some_and(|s| s.trim().is_empty())
+                })
+                .collect();
+            if units.len() != 1 {
+                return Err(format!(
+                    "Row {} needs exactly one unit: seconds, minutes, or hours",
+                    index + 1
+                ));
+            }
+            let seconds = numeric(&row[units[0].0])
+                .map(|n| n * units[0].1)
+                .ok_or_else(|| format!("Invalid number on row {}", index + 1))?;
+            if !seconds.is_finite() || !(0.0..=(100.0 * 366.0 * 86400.0)).contains(&seconds) {
                 return Err(format!("Invalid playtime on row {}", index + 1));
             }
             Ok(Record {
@@ -276,5 +287,13 @@ mod tests {
         let rows = read_file(&path).unwrap();
         assert_eq!(rows[0].title, "Example, Deluxe");
         assert_eq!(rows[0].seconds, 5400);
+        assert!(parse_rows(
+            &serde_json::json!([{"platform":"epic","title":"Example","hours":2,"seconds":60}])
+        )
+        .is_err());
+        assert!(parse_rows(
+            &serde_json::json!([{"platform":"epic","title":"Example","hours":1e12}])
+        )
+        .is_err());
     }
 }

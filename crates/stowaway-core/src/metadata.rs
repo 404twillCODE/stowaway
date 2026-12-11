@@ -171,7 +171,7 @@ fn dimensions(path: &Path) -> Option<(u32, u32)> {
 fn good_cover(path: &Option<PathBuf>) -> bool {
     path.as_deref()
         .and_then(dimensions)
-        .is_some_and(|(w, h)| w >= 600 && h >= 800 && w <= h)
+        .is_some_and(|(w, h)| w >= 500 && h >= 750 && w <= h)
 }
 
 /// Saves validated image bytes as `<art>/<game>/<slot>.<ext>` and records the path.

@@ -35,6 +35,6 @@ xbox,Another example,4.25
 }
 ```
 
-Files are limited to 16 MB and 10,000 records. Invalid rows are rejected before import. Matches use a provider ID first, then an unambiguous exact normalized title. Unmatched records do not add uninstalled games to the library. Re-importing the same history keeps the maximum reported total per launcher and does not add that duration again.
+Files are limited to 16 MB and 10,000 records. Invalid rows, ambiguous units, negative/non-finite values, and durations above 100 years are rejected before import. Matches use a provider ID first, then an unambiguous exact normalized title. Unmatched records do not add uninstalled games to the library. Re-importing the same history keeps the maximum reported total per launcher and does not add that duration again.
 
 Game Details lists each launcher separately. Because services can report overlapping cross-platform history, the existing overall imported figure retains the highest reported total, rather than adding source totals blindly. Stowaway-recorded sessions remain a separate figure. Native library exports and database backups preserve the source breakdown.

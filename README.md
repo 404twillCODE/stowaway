@@ -27,7 +27,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 | **Platforms** | **Big Picture** |
 | ![Platforms](docs/screenshots/platforms.png) | ![Big Picture](docs/screenshots/bigpicture.png) |
 
-(Screenshots were captured by the app itself from a generated demo library with made-up titles and show the original placeholder style. Current builds use title-based landscape covers when artwork is unavailable. With real games, covers, backgrounds and logos come from Steam and your own images.)
+(Screenshots were captured by the app itself from a demo library with made-up titles and show the original placeholder style. Current builds retrieve real provider artwork; missing artwork is explicitly labeled as unavailable.)
 
 ## Install
 
@@ -53,7 +53,7 @@ cargo test --workspace
 cargo run --release -p stowaway-app
 ```
 
-To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.1 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.1`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.2 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.2`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
 
 ## Documentation
 

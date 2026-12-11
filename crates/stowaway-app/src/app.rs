@@ -2328,6 +2328,14 @@ impl App {
                 "discovery" => self.page = Page::Discovery,
                 "stats" => self.page = Page::Stats,
                 "settings" => self.page = Page::Settings,
+                "launchers" => {
+                    self.page = Page::Settings;
+                    self.ui.settings_tab = 4;
+                }
+                "artwork" => {
+                    self.page = Page::Settings;
+                    self.ui.settings_tab = 3;
+                }
                 "bigpicture" => self.bigpicture = true,
                 "dialog" => {
                     self.page = Page::Library;
