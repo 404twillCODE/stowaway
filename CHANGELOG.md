@@ -6,13 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.15] - 2026-12-11
+## [0.1.16] - 2026-12-11
 
 ### Changed
 - Much lighter on the machine: drawing is capped at 60 frames a second (it could run at several hundred while scrolling, which cost up to 20% GPU). Scrolling now uses a few percent of one CPU core and well under 1% GPU.
 - Library cards use smaller cover images, cutting graphics memory by about three quarters and removing re-loading while scrolling; images are prepared off the UI thread.
 - Home no longer redraws continuously while idle.
 - Developer smoke test: `STOWAWAY_SMOKE=<file>` tours every page and setting while an outside script scrolls and samples CPU, GPU and memory.
+
+## [0.1.15] - 2026-12-11
+
+### Added
+- ROM games are now detected, whichever way you play them. Launched finds RetroBat installs (registry, running processes, common folders and your scan roots) and imports every ROM under `roms\<system>`, using `gamelist.xml` names and the box art in RetroBat's media folders. Each game is tagged with its console (NES, SNES, N64, PS1, PS2, GameCube, Wii, Dreamcast, GBA, DS and more) and launches through RetroBat.
+- ROMs outside RetroBat are found too: any folder of console-named folders, and loose ROMs with unambiguous extensions in your scan roots. They launch with the emulator installed for that console (Dolphin, PCSX2, DuckStation, mGBA, melonDS, PPSSPP, Flycast, Cemu, Ryujinx and others) or a RetroArch core.
+- BIOS files, info text files and PC or port folders are skipped, and region or version tags such as "(USA)" or "[!]" are cleaned from titles.
 
 ## [0.1.14] - 2026-12-11
 
