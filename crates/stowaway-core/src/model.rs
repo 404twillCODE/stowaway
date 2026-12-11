@@ -249,6 +249,7 @@ pub struct Game {
     pub metadata_source: Option<String>,
     pub local_playtime_secs: i64,
     pub imported_playtime_secs: i64,
+    pub launcher_playtime: Vec<LauncherPlaytime>,
     pub last_played: Option<i64>,
     pub added_at: i64,
     pub cover_path: Option<PathBuf>,
@@ -260,6 +261,13 @@ pub struct Game {
     pub tags: Vec<String>,
     pub collections: Vec<i64>,
     pub installs: Vec<Install>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LauncherPlaytime {
+    pub platform: Platform,
+    pub seconds: i64,
+    pub observed_at: i64,
 }
 
 impl Game {

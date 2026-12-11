@@ -13,6 +13,8 @@ winreg = "0.56"
 ureq = { version = "3", features = ["json"] }
 directories = "6"
 tracing = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+csv = "1"
 thiserror = "2"
 quick-xml = "0.42"
 parking_lot = "0.12"

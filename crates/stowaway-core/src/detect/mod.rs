@@ -342,6 +342,10 @@ pub fn launcher_status() -> Vec<LauncherStatus> {
     push(
         Platform::Epic,
         first(vec![
+            env_path(
+                "LOCALAPPDATA",
+                "Epic Games\\Launcher\\EpicGamesLauncher.exe",
+            ),
             reg_string(
                 HKEY_LOCAL_MACHINE,
                 "SOFTWARE\\WOW6432Node\\Epic Games\\EpicGamesLauncher",

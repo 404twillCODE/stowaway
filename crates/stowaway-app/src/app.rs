@@ -159,6 +159,9 @@ pub enum Action {
     CheckUpdates,
     DownloadUpdate,
     ApplyUpdate,
+    SyncPlaytime,
+    ImportPlaytime,
+    RepairCovers,
     EnterBigPicture,
     ExitBigPicture,
     ClearHistory,
@@ -204,6 +207,8 @@ pub struct UiState {
     pub update_progress: Option<(u64, u64)>,
     pub update_release: Option<crate::updater::Release>,
     pub update_ready: Option<crate::updater::StagedUpdate>,
+    pub playtime_busy: bool,
+    pub playtime_message: Option<String>,
     pub key_visible: bool,
 }
 
@@ -344,6 +349,10 @@ impl App {
             s.save(&app.db);
         }
         app.refresh_discord_setting();
+        if !auto_scan && settings_v.import_launcher_playtime {
+            app.ui.playtime_busy = true;
+            app.backend.sync_playtime(None);
+        }
         if settings_v.check_updates_on_start {
             app.ui.update_checking = true;
             app.backend.check_updates();
@@ -685,6 +694,14 @@ impl App {
                         }
                         Err(e) => self.ui.update_msg = Some(format!("Update download failed: {e}")),
                     }
+                }
+                Msg::PlaytimeSynced(result) => {
+                    self.ui.playtime_busy = false;
+                    self.ui.playtime_message=Some(match result {
+                        Ok(report)=>format!("Updated {} launcher totals. {} records did not match games in this library.",report.imported,report.unmatched),
+                        Err(error)=>format!("Could not import playtime: {error}"),
+                    });
+                    self.reload();
                 }
             }
         }
@@ -1841,6 +1858,32 @@ impl App {
                     self.ui.update_msg = Some("Checking…".into());
                     self.backend.check_updates();
                 }
+            }
+            Action::SyncPlaytime => {
+                if !self.ui.playtime_busy {
+                    self.ui.playtime_busy = true;
+                    self.ui.playtime_message = Some("Reading recorded launcher hours…".into());
+                    self.backend.sync_playtime(None);
+                }
+            }
+            Action::ImportPlaytime => {
+                if !self.ui.playtime_busy {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .add_filter("Playtime history", &["json", "csv"])
+                        .pick_file()
+                    {
+                        self.ui.playtime_busy = true;
+                        self.backend.sync_playtime(Some(file));
+                    }
+                }
+            }
+            Action::RepairCovers => {
+                let _=self.db.conn().execute("DELETE FROM meta_cache WHERE key LIKE 'artwork:portrait-v2:%' OR key LIKE 'steam:assets:%'",[]);
+                self.backend.request_metadata(&self.games.clone(), false);
+                self.toast(
+                    "Looking for original high-resolution game posters…",
+                    ToastKind::Info,
+                );
             }
             Action::DownloadUpdate => {
                 if !self.ui.update_downloading && self.ui.update_ready.is_none() {

@@ -12,11 +12,12 @@ use stowaway_core::config::{ScanSpeed, Theme};
 use stowaway_core::model::*;
 use stowaway_core::util::human_bytes;
 
-const TABS: [&str; 6] = [
+const TABS: [&str; 7] = [
     "Appearance",
     "General",
     "Scanning",
     "Artwork",
+    "Launchers",
     "Data",
     "About",
 ];
@@ -60,7 +61,8 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                         1 => general(app, ui),
                         2 => scanning(app, ui),
                         3 => artwork(app, ui),
-                        4 => data(app, ui),
+                        4 => launchers(app, ui),
+                        5 => data(app, ui),
                         _ => about(app, ui),
                     }
                     let after = app.settings.read().clone();
@@ -348,6 +350,92 @@ fn artwork(app: &mut App, ui: &mut Ui) {
         if w::ghost_button(ui, "Clear artwork cache", Some(Icon::Trash)).clicked() {
             app.actions.push(Action::ClearArtCache);
         }
+        ui.add_space(8.0);
+        ui.label(w::dim("Find original portrait art from Steam, Epic and Xbox, including higher-resolution replacements for old banner thumbnails."));
+        if ui
+            .add_enabled_ui(app.settings.read().online_metadata, |ui| {
+                w::accent_button(
+                    ui,
+                    "Refresh original game covers",
+                    Some(Icon::Refresh),
+                    true,
+                )
+            })
+            .inner
+            .clicked()
+        {
+            app.actions.push(Action::RepairCovers);
+        }
+    });
+}
+
+fn launchers(app: &mut App, ui: &mut Ui) {
+    group(ui, "Recorded launcher hours", |ui| {
+        let settings = app.settings.clone();
+        {
+            let mut settings = settings.write();
+            w::setting_row(
+                ui,
+                "Import hours when Stowaway opens",
+                "Read historical playtime saved by supported launchers on this PC.",
+                |ui| {
+                    w::toggle(ui, &mut settings.import_launcher_playtime);
+                },
+            );
+        }
+        ui.label(w::dim("Sign in using the official launcher, open its library or game statistics, then sync here. Steam, Epic Preview, Xbox and GOG Galaxy history are read locally."));
+        ui.add_space(10.0);
+        for platform in [
+            Platform::Steam,
+            Platform::Epic,
+            Platform::Xbox,
+            Platform::Gog,
+        ] {
+            let count = app
+                .games
+                .iter()
+                .filter(|g| g.launcher_playtime.iter().any(|p| p.platform == platform))
+                .count();
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(platform.label()).strong());
+                ui.label(w::dim(format!("{count} games with imported hours")));
+                if w::ghost_button(ui, "Open launcher / sign in", Some(Icon::Play)).clicked() {
+                    app.actions.push(Action::OpenLauncher(platform));
+                }
+            });
+            ui.add_space(6.0);
+        }
+        ui.add_space(8.0);
+        if ui
+            .add_enabled_ui(!app.ui.playtime_busy, |ui| {
+                w::accent_button(ui, "Sync recorded hours", Some(Icon::Refresh), true)
+            })
+            .inner
+            .clicked()
+        {
+            app.actions.push(Action::SyncPlaytime);
+        }
+        if app.ui.playtime_busy {
+            ui.spinner();
+        }
+        if let Some(message) = &app.ui.playtime_message {
+            ui.label(w::dim(message));
+        }
+        ui.add_space(8.0);
+        ui.label(w::dim("Missing or unsupported statistics remain unavailable, not zero. Each game's Details page lists its launcher totals separately."));
+    });
+    group(ui, "History from other launchers", |ui| {
+        ui.label(w::dim("Import recorded totals from any supported launcher using JSON or CSV. Files need platform, title (or external_id), and seconds, minutes or hours. Re-importing updates totals instead of adding them again."));
+        ui.label(egui::RichText::new("platform,title,hours\nepic,Example game,12.5").monospace());
+        if ui
+            .add_enabled_ui(!app.ui.playtime_busy, |ui| {
+                w::ghost_button(ui, "Import playtime file…", Some(Icon::Folder))
+            })
+            .inner
+            .clicked()
+        {
+            app.actions.push(Action::ImportPlaytime);
+        }
     });
 }
 
@@ -493,6 +581,7 @@ pub fn export_library(app: &mut App) {
                 "hidden": g.hidden,
                 "tags": g.tags,
                 "collections": g.collections.iter().filter_map(|c| colls.get(c)).collect::<Vec<_>>(),
+                "launcher_playtime": g.launcher_playtime,
             })
         })
         .collect();
@@ -551,6 +640,20 @@ pub fn import_library(app: &mut App) {
         let key = g.get("key").and_then(|v| v.as_str()).unwrap_or_default();
         let Some(&id) = by_key.get(key) else { continue };
         matched += 1;
+        if let Some(sources) = g.get("launcher_playtime") {
+            if let Ok(sources) = serde_json::from_value::<Vec<stowaway_core::model::LauncherPlaytime>>(
+                sources.clone(),
+            ) {
+                for source in sources {
+                    let _ = app.db.import_playtime(
+                        id,
+                        source.platform,
+                        source.seconds,
+                        source.observed_at,
+                    );
+                }
+            }
+        }
         if g.get("favorite").and_then(|v| v.as_bool()) == Some(true) {
             let _ = app.db.set_favorite(id, true);
         }

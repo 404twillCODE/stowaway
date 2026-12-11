@@ -152,7 +152,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
                 painter.add(egui::epaint::Shadow { offset: [0, 14], blur: 34, spread: 0, color: Color32::from_black_alpha(170) }.as_shape(rect, CornerRadius::same(10)));
             }
             match art {
-                Some(a) => w::image_cover(painter, rect, &a, if sel { 1.0 } else { 0.7 }, 10, 0.3),
+                Some(a) => w::image_poster(painter, rect, &a, 10),
                 None => w::placeholder_cover(painter, rect, gm.display_title(), 10),
             }
             if sel {

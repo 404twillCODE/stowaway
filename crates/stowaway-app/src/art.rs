@@ -15,14 +15,14 @@ pub enum Kind {
 impl Kind {
     fn max_dim(self) -> u32 {
         match self {
-            Kind::Cover => 420,
+            Kind::Cover => 1200,
             Kind::Background => 1600,
             Kind::Logo => 600,
         }
     }
     fn cap(self) -> usize {
         match self {
-            Kind::Cover => 220,
+            Kind::Cover => 96,
             Kind::Background => 8,
             Kind::Logo => 32,
         }

@@ -127,8 +127,7 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
     let painter = ui.painter();
     match &art {
         Some(a) => {
-            w::placeholder_cover(painter, cover_rect, g.display_title(), 8);
-            w::image_cover(painter, cover_rect, a, 1.0, 8, 0.3);
+            w::image_poster(painter, cover_rect, a, 8);
         }
         None => {
             w::placeholder_cover(painter, cover_rect, g.display_title(), 8);
@@ -427,7 +426,7 @@ pub fn game_row(app: &mut App, ui: &mut Ui, g: &Game, compact: bool, zebra: bool
     if !compact {
         let th = Rect::from_min_size(pos2(x, rect.top() + 7.0), vec2(32.0, 48.0));
         match app.cover(&ctx, g) {
-            Some(a) => w::image_cover(ui.painter(), th, &a, 1.0, 4, 0.3),
+            Some(a) => w::image_poster(ui.painter(), th, &a, 4),
             None => w::placeholder_cover(ui.painter(), th, g.display_title(), 4),
         }
         x += 46.0;

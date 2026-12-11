@@ -76,56 +76,11 @@ pub fn hash_str(s: &str) -> u64 {
     h
 }
 
-/// Offline cover: deterministic landscape artwork and a readable game title.
-/// Painted immediately, including while images load or when an image cannot decode.
+/// An explicit empty state, never synthetic artwork presented as a game cover.
 pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) {
-    let h = hash_str(title);
     let pal = p();
-    let hue = (h % 360) as f32;
-    let base = hsl(hue, 0.28, if pal.dark { 0.17 } else { 0.78 });
-    let r = CornerRadius::same(round);
-    painter.rect_filled(rect, r, base);
-    let ink = hsl(hue, 0.55, if pal.dark { 0.78 } else { 0.22 });
-    let art = rect.shrink(rect.width() * 0.08);
-    let clip = painter.with_clip_rect(art.intersect(painter.clip_rect()));
-    let sun = pos2(
-        art.left() + art.width() * 0.70,
-        art.top() + art.height() * 0.25,
-    );
-    clip.circle_filled(sun, art.width() * 0.22, with_alpha(ink, 70));
-    for layer in 0..3 {
-        let y = art.top() + art.height() * (0.37 + layer as f32 * 0.09);
-        let peak = ((h >> (layer * 8)) % 40) as f32 / 100.0 + 0.25;
-        clip.add(Shape::convex_polygon(
-            vec![
-                pos2(art.left(), y + art.height() * 0.20),
-                pos2(art.left() + art.width() * peak, y),
-                pos2(art.right(), y + art.height() * 0.18),
-                art.right_bottom(),
-                art.left_bottom(),
-            ],
-            hsl(
-                (hue + layer as f32 * 18.0) % 360.0,
-                0.35,
-                if pal.dark {
-                    0.24 - layer as f32 * 0.035
-                } else {
-                    0.67 + layer as f32 * 0.04
-                },
-            ),
-            Stroke::NONE,
-        ));
-    }
-    let icon_size = rect.width() * if rect.width() < 70.0 { 0.5 } else { 0.22 };
-    icons::paint(
-        &clip,
-        Rect::from_center_size(
-            pos2(rect.center().x, art.top() + art.height() * 0.39),
-            vec2(icon_size, icon_size),
-        ),
-        Icon::Gamepad,
-        with_alpha(ink, 220),
-    );
+    painter.rect_filled(rect, CornerRadius::same(round), pal.bg2);
+    let clip = painter.with_clip_rect(rect.shrink(10.0).intersect(painter.clip_rect()));
     if rect.width() >= 70.0 {
         let mut job = egui::text::LayoutJob::single_section(
             if title.trim().is_empty() {
@@ -134,25 +89,29 @@ pub fn placeholder_cover(painter: &Painter, rect: Rect, title: &str, round: u8) 
                 title.to_string()
             },
             egui::TextFormat {
-                font_id: theme::heading((rect.width() * 0.11).clamp(11.0, 30.0)),
-                color: ink,
+                font_id: FontId::proportional((rect.width() * 0.08).clamp(11.0, 22.0)),
+                color: pal.dim,
                 ..Default::default()
             },
         );
         job.wrap = egui::text::TextWrapping {
-            max_width: art.width() * 0.90,
+            max_width: rect.width() - 24.0,
             max_rows: 4,
             break_anywhere: false,
             ..Default::default()
         };
         let galley = clip.layout_job(job);
         clip.galley(
-            pos2(
-                art.left() + art.width() * 0.05,
-                (art.bottom() - galley.size().y - art.height() * 0.05).max(art.center().y),
-            ),
+            pos2(rect.left() + 12.0, rect.center().y - galley.size().y * 0.5),
             galley,
-            ink,
+            pal.dim,
+        );
+        clip.text(
+            pos2(rect.center().x, rect.bottom() - 24.0),
+            Align2::CENTER_CENTER,
+            "Artwork unavailable",
+            FontId::proportional(10.0),
+            pal.faint,
         );
     }
 }
@@ -240,6 +199,15 @@ pub fn image_cover(painter: &Painter, rect: Rect, art: &Art, alpha: f32, round: 
         }
         painter.add(Shape::mesh(mesh));
     }
+}
+
+/// Posters keep the whole image visible. Landscape and square fallback photos
+/// are fitted, rather than zoomed until they become blurry portrait crops.
+pub fn image_poster(painter: &Painter, rect: Rect, art: &Art, round: u8) {
+    painter.rect_filled(rect, CornerRadius::same(round), p().bg2);
+    let scale = (rect.width() / art.size.x).min(rect.height() / art.size.y);
+    let fitted = Rect::from_center_size(rect.center(), art.size * scale);
+    image_cover(painter, fitted, art, 1.0, round, 0.5);
 }
 
 /// Vertical or horizontal gradient overlay.
