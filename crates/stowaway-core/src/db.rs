@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE games (
@@ -198,7 +198,20 @@ impl Db {
             // Back up before touching an existing populated database.
             let tx = self.conn.transaction()?;
             tx.execute_batch(SCHEMA_V1)?;
-            tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+            tx.execute_batch("PRAGMA user_version = 1")?;
+            tx.commit()?;
+        }
+        if v < 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch("CREATE TABLE launcher_playtime (
+                game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                platform TEXT NOT NULL, seconds INTEGER NOT NULL CHECK(seconds>=0),
+                observed_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(game_id,platform));
+                INSERT INTO launcher_playtime(game_id,platform,seconds,observed_at)
+                SELECT g.id, COALESCE((SELECT platform FROM installs i WHERE i.game_id=g.id ORDER BY CASE WHEN platform='steam' THEN 0 ELSE 1 END,id LIMIT 1),'standalone'), imported_playtime_secs,0
+                FROM games g WHERE imported_playtime_secs>0;
+                PRAGMA user_version=2;")?;
             tx.commit()?;
         }
         Ok(())
@@ -206,6 +219,30 @@ impl Db {
 
     pub fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    pub fn import_playtime(
+        &self,
+        game: i64,
+        platform: Platform,
+        seconds: i64,
+        observed_at: i64,
+    ) -> Result<()> {
+        if seconds < 0 {
+            return Err(Error::Other("Playtime cannot be negative".into()));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("INSERT INTO launcher_playtime(game_id,platform,seconds,observed_at) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(game_id,platform) DO UPDATE SET seconds=MAX(seconds,excluded.seconds),observed_at=MAX(observed_at,excluded.observed_at)",
+            params![game,platform.as_str(),seconds,observed_at.max(0)])?;
+        // Provider totals can overlap across platforms; show each source instead
+        // of blindly adding them to the historical overall total.
+        tx.execute(
+            "UPDATE games SET imported_playtime_secs=MAX(imported_playtime_secs,?1) WHERE id=?2",
+            params![seconds, game],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     // ---------------------------------------------------------------- upsert
@@ -296,6 +333,9 @@ impl Db {
                 ],
             )?;
             if let Some(secs) = d.imported_playtime_secs {
+                tx.execute("INSERT INTO launcher_playtime(game_id,platform,seconds,observed_at) VALUES(?1,?2,?3,?4)
+                    ON CONFLICT(game_id,platform) DO UPDATE SET seconds=MAX(seconds,excluded.seconds),observed_at=MAX(observed_at,excluded.observed_at)",
+                    params![game_id,d.platform.as_str(),secs.max(0),now])?;
                 tx.execute(
                     "UPDATE games SET imported_playtime_secs=MAX(imported_playtime_secs, ?1) WHERE id=?2",
                     params![secs, game_id],
@@ -338,6 +378,11 @@ impl Db {
             }
         };
         if d.imported_playtime_secs.is_some() || d.last_played.is_some() {
+            if let Some(secs) = d.imported_playtime_secs {
+                tx.execute("INSERT INTO launcher_playtime(game_id,platform,seconds,observed_at) VALUES(?1,?2,?3,?4)
+                    ON CONFLICT(game_id,platform) DO UPDATE SET seconds=MAX(seconds,excluded.seconds),observed_at=MAX(observed_at,excluded.observed_at)",
+                    params![game_id,d.platform.as_str(),secs.max(0),now])?;
+            }
             tx.execute(
                 "UPDATE games SET imported_playtime_secs=MAX(imported_playtime_secs, ?1),
                     last_played=MAX(COALESCE(last_played,0), COALESCE(?2,0)) WHERE id=?3",
@@ -451,6 +496,24 @@ impl Db {
             let i = i?;
             if let Some(&ix) = index.get(&i.game_id) {
                 games[ix].installs.push(i);
+            }
+        }
+        let mut st = self.conn.prepare(
+            "SELECT game_id,platform,seconds,observed_at FROM launcher_playtime ORDER BY platform",
+        )?;
+        for row in st.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                LauncherPlaytime {
+                    platform: Platform::from_str(&r.get::<_, String>(1)?),
+                    seconds: r.get(2)?,
+                    observed_at: r.get(3)?,
+                },
+            ))
+        })? {
+            let (id, played) = row?;
+            if let Some(&ix) = index.get(&id) {
+                games[ix].launcher_playtime.push(played);
             }
         }
         let mut st = self
@@ -1006,7 +1069,7 @@ impl Db {
             return Err(Error::Other("backup file is corrupt".into()));
         }
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if v < 1 || v > SCHEMA_VERSION {
+        if !(1..=SCHEMA_VERSION).contains(&v) {
             return Err(Error::Other(format!(
                 "unsupported backup schema version {v}"
             )));
@@ -1075,6 +1138,34 @@ pub fn drive_root_present(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v1_migration_preserves_library_and_existing_imported_hours() {
+        let mut db = Db::open_memory().unwrap();
+        let mut game = Discovered::new(
+            Platform::Steam,
+            "Migration example",
+            Launch::Uri("steam://rungameid/1".into()),
+            "test",
+        );
+        game.imported_playtime_secs = Some(7200);
+        let (id, install, _) = db.upsert_discovered(&game).unwrap();
+        db.set_favorite(id, true).unwrap();
+        db.record_session(id, Some(install), 1000, 1600).unwrap();
+        db.conn
+            .execute_batch("DROP TABLE launcher_playtime; PRAGMA user_version=1;")
+            .unwrap();
+        db.migrate().unwrap();
+        db.migrate().unwrap();
+        let loaded = db.load_games().unwrap();
+        let loaded = &loaded[0];
+        assert_eq!(loaded.id, id);
+        assert!(loaded.favorite);
+        assert_eq!(loaded.local_playtime_secs, 600);
+        assert_eq!(loaded.imported_playtime_secs, 7200);
+        assert_eq!(loaded.launcher_playtime.len(), 1);
+        assert_eq!(loaded.launcher_playtime[0].platform, Platform::Steam);
+    }
 
     fn disc(platform: Platform, title: &str, ext: Option<&str>, dir: Option<&str>) -> Discovered {
         let mut d = Discovered::new(platform, title, Launch::Uri("x://y".into()), "test");

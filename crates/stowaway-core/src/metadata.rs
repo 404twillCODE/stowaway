@@ -3,6 +3,7 @@
 //! Nothing is invented: a game with no confident match simply has no metadata.
 
 use crate::db::{ArtSlot, Db, MetadataUpdate};
+use crate::launcher_cache::{self, CachedGame};
 use crate::model::normalize_title;
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use serde_json::Value;
@@ -143,18 +144,34 @@ pub fn strip_html(s: &str) -> String {
 }
 
 fn image_ext(b: &[u8]) -> Option<&'static str> {
-    if b.len() < 512 {
-        return None;
-    }
-    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("jpg")
-    } else if b.starts_with(&[0x89, b'P', b'N', b'G']) {
-        Some("png")
-    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
-        Some("webp")
-    } else {
-        None
-    }
+    let format = image::guess_format(b).ok()?;
+    let ext = match format {
+        image::ImageFormat::Jpeg => "jpg",
+        image::ImageFormat::Png => "png",
+        image::ImageFormat::WebP => "webp",
+        _ => return None,
+    };
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(b), format);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().ok()?;
+    Some(ext)
+}
+
+fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
+fn good_cover(path: &Option<PathBuf>) -> bool {
+    path.as_deref()
+        .and_then(dimensions)
+        .is_some_and(|(w, h)| w >= 500 && h >= 750 && w <= h)
 }
 
 /// Saves validated image bytes as `<art>/<game>/<slot>.<ext>` and records the path.
@@ -166,15 +183,36 @@ fn store_art(db: &Db, art_dir: &Path, game: i64, slot: ArtSlot, name: &str, byte
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    let path = dir.join(format!("{name}.{ext}"));
-    // remove stale variants with another extension
-    for e in ["jpg", "png", "webp"] {
-        let _ = std::fs::remove_file(dir.join(format!("{name}.{e}")));
-    }
+    let revision = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let path = dir.join(format!("{name}-{revision}.{ext}"));
     if std::fs::write(&path, bytes).is_err() {
         return false;
     }
-    db.set_provider_art(game, slot, &path).is_ok()
+    if db.set_provider_art(game, slot, &path).is_err() {
+        let _ = std::fs::remove_file(&path);
+        return false;
+    }
+    // Publish the complete new image first. A failed download/write must never
+    // remove the previous working cover or change its database pointer.
+    if let Ok(files) = std::fs::read_dir(&dir) {
+        for file in files.flatten() {
+            let old = file.path();
+            let stem = old.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            if old != path
+                && (stem == name || stem.starts_with(&format!("{name}-")))
+                && old
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|e| ["jpg", "png", "webp"].contains(&e))
+            {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+    true
 }
 
 /// Looks for a file called `name` within `dir`, up to two levels (Steam's cache nests by hash).
@@ -206,6 +244,8 @@ fn steam_art_in(cache: &Path, appid: u32) -> [Option<PathBuf>; 4] {
     };
     [
         find(&[
+            "library_capsule_2x.jpg",
+            "library_600x900_2x.jpg",
             "library_600x900.jpg",
             "library_600x900.png",
             "library_600x900.webp",
@@ -243,7 +283,7 @@ fn resolve_appid(
     th: &mut Throttle,
     title: &str,
 ) -> Result<Option<u32>, NetErr> {
-    let key = format!("steam:search:{}", normalize_title(title));
+    let key = format!("steam:search:v2:{}", normalize_title(title));
     if let Ok(Some((body, at))) = db.meta_get(&key) {
         if crate::model::now_ts() - at < 30 * 86400 {
             return Ok(body.parse().ok());
@@ -270,6 +310,73 @@ fn resolve_appid(
         .map(|i| i as u32);
     let _ = db.meta_put(&key, &hit.map(|h| h.to_string()).unwrap_or_default());
     Ok(hit)
+}
+
+fn steam_asset_urls(appid: u32, assets: &Value, names: &[&str]) -> Vec<String> {
+    let expected = format!("steam/apps/{appid}/${{FILENAME}}");
+    let Some(format) = assets["asset_url_format"].as_str() else {
+        return vec![];
+    };
+    let Some(tail) = format.strip_prefix(&expected) else {
+        return vec![];
+    };
+    if !tail.is_empty()
+        && !tail
+            .strip_prefix("?t=")
+            .is_some_and(|t| t.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return vec![];
+    }
+    names
+        .iter()
+        .filter_map(|name| {
+            let file = assets[name].as_str()?;
+            if file.is_empty()
+                || file.contains("..")
+                || !file
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
+            {
+                return None;
+            }
+            Some(format!(
+                "https://shared.cloudflare.steamstatic.com/store_item_assets/{}",
+                format.replace("${FILENAME}", file)
+            ))
+        })
+        .collect()
+}
+
+fn steam_assets(db: &Db, ag: &ureq::Agent, th: &mut Throttle, appid: u32) -> Result<Value, NetErr> {
+    let key = format!("steam:assets:{appid}");
+    if let Ok(Some((body, at))) = db.meta_get(&key) {
+        if crate::model::now_ts() - at < 7 * 86400 {
+            if let Ok(value) = serde_json::from_str(&body) {
+                return Ok(value);
+            }
+        }
+    }
+    let input = serde_json::json!({"ids":[{"appid":appid}],"context":{"language":"english","country_code":"US"},"data_request":{"include_assets":true}});
+    th.wait();
+    let value = http_json(
+        ag,
+        &format!(
+            "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
+            url_encode(&input.to_string())
+        ),
+        None,
+    )?;
+    let assets = value["response"]["store_items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|i| i["appid"].as_u64() == Some(appid as u64) && i["success"] == 1)
+        })
+        .map(|i| i["assets"].clone())
+        .unwrap_or(Value::Null);
+    let _ = db.meta_put(&key, &assets.to_string());
+    Ok(assets)
 }
 
 fn steam_details(
@@ -402,20 +509,27 @@ fn process(
     art_dir: &Path,
     req: &MetaRequest,
     set: &MetaSettings,
+    catalog: &[CachedGame],
 ) -> (bool, bool) {
     let mut changed = false;
     let mut net_failed = false;
     let mut appid = req.steam_appid;
     let (cover0, bg0, logo0) = db.game_art(req.game_id).unwrap_or((None, None, None));
     let have = |p: &Option<PathBuf>| p.as_ref().is_some_and(|p| p.exists());
-    let (mut have_cover, mut have_bg, mut have_logo) = (have(&cover0), have(&bg0), have(&logo0));
+    let upgrade_key = format!("artwork:portrait-v2:{}", req.game_id);
+    let upgrade = db.meta_get(&upgrade_key).ok().flatten().is_none();
+    let (mut have_cover, mut have_bg, mut have_logo) = (
+        good_cover(&cover0) && !(upgrade && set.online),
+        have(&bg0),
+        have(&logo0),
+    );
 
     // 1. local Steam library cache — works offline
     if let Some(id) = appid {
-        let [cover, hero, logo, header] = local_steam_art(id);
+        let [cover, hero, logo, _header] = local_steam_art(id);
         let read = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::read(p).ok());
-        if !have_cover {
-            if let Some(b) = read(&cover).or_else(|| read(&header)) {
+        if !(have_cover || upgrade && set.online) {
+            if let Some(b) = read(&cover).filter(|_| good_cover(&cover)) {
                 have_cover = store_art(db, art_dir, req.game_id, ArtSlot::Cover, "cover", &b);
                 changed |= have_cover;
             }
@@ -442,6 +556,40 @@ fn process(
     }
 
     if set.online {
+        // Prefer real first-party portraits already associated with the game in
+        // Epic/Xbox. Never replace a user-selected cover (stored separately).
+        let identifiers=db.conn().prepare("SELECT platform,external_id FROM installs WHERE game_id=?1 AND external_id IS NOT NULL")
+            .ok().and_then(|mut stmt|stmt.query_map([req.game_id],|row|Ok((crate::model::Platform::from_str(&row.get::<_,String>(0)?),row.get::<_,String>(1)?)))
+                .ok().map(|rows|rows.flatten().collect::<Vec<_>>())).unwrap_or_default();
+        for game in launcher_cache::find_art(catalog, &req.title, &identifiers) {
+            for (present, slot, name, url) in [
+                (have_cover, ArtSlot::Cover, "cover", game.cover.as_deref()),
+                (
+                    have_bg,
+                    ArtSlot::Background,
+                    "background",
+                    game.background.as_deref(),
+                ),
+                (have_logo, ArtSlot::Logo, "logo", game.logo.as_deref()),
+            ] {
+                if present {
+                    continue;
+                }
+                if let Some(url) = url {
+                    th.wait();
+                    if let Ok(bytes) = http_bytes(ag, url) {
+                        if store_art(db, art_dir, req.game_id, slot, name, &bytes) {
+                            changed = true;
+                            match slot {
+                                ArtSlot::Cover => have_cover = true,
+                                ArtSlot::Background => have_bg = true,
+                                ArtSlot::Logo => have_logo = true,
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // 2. Steam store: resolve id for non-Steam games only on an exact title match
         if appid.is_none() {
             match resolve_appid(db, ag, th, &req.title) {
@@ -468,16 +616,24 @@ fn process(
                 Err(NetErr::Missing) => {}
             }
             let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}");
+            let assets = if !have_cover || !have_bg {
+                match steam_assets(db, ag, th, id) {
+                    Ok(assets) => assets,
+                    Err(NetErr::Transient(_)) => {
+                        net_failed = true;
+                        Value::Null
+                    }
+                    Err(NetErr::Missing) => Value::Null,
+                }
+            } else {
+                Value::Null
+            };
             let wants: [(bool, ArtSlot, &str, &[&str]); 3] = [
                 (
                     have_cover,
                     ArtSlot::Cover,
                     "cover",
-                    &[
-                        "library_600x900.jpg",
-                        "library_600x900_2x.jpg",
-                        "header.jpg",
-                    ],
+                    &["library_600x900_2x.jpg", "library_600x900.jpg"],
                 ),
                 (
                     have_bg,
@@ -491,9 +647,17 @@ fn process(
                 if have_it || net_failed {
                     continue;
                 }
-                for f in files {
+                let names: &[&str] = match slot {
+                    ArtSlot::Cover => &["library_capsule_2x", "library_capsule"],
+                    ArtSlot::Background => &["library_hero_2x", "library_hero"],
+                    ArtSlot::Logo => &["library_logo"],
+                };
+                let urls = steam_asset_urls(id, &assets, names)
+                    .into_iter()
+                    .chain(files.iter().map(|f| format!("{cdn}/{f}")));
+                for url in urls {
                     th.wait();
-                    match http_bytes(ag, &format!("{cdn}/{f}")) {
+                    match http_bytes(ag, &url) {
                         Ok(b) => {
                             if store_art(db, art_dir, req.game_id, slot, name, &b) {
                                 changed = true;
@@ -542,6 +706,9 @@ fn process(
             }
         }
     }
+    if !net_failed && set.online {
+        let _ = db.meta_put(&upgrade_key, "checked");
+    }
     (changed, net_failed)
 }
 
@@ -553,6 +720,21 @@ fn worker(
     on_update: Arc<dyn Fn(i64) + Send + Sync>,
 ) {
     let Ok(db) = Db::open(&db_path) else { return };
+    // Revisit covers once when the provider pipeline changes, including old
+    // cached landscape banners which were previously considered complete.
+    if db
+        .meta_get("artwork:revision")
+        .ok()
+        .flatten()
+        .is_none_or(|(v, _)| v != "2")
+    {
+        let _ = db
+            .conn()
+            .execute("UPDATE games SET meta_checked_at=NULL", []);
+        let _ = db.meta_put("artwork:revision", "2");
+    }
+    let mut catalog = launcher_cache::load();
+    let mut catalog_loaded = Instant::now();
     let ag = agent();
     let mut th = Throttle {
         last: Instant::now() - Duration::from_secs(10),
@@ -608,7 +790,11 @@ fn worker(
             continue;
         };
         let set = settings();
-        let (changed, net_failed) = process(&db, &ag, &mut th, &art_dir, &req, &set);
+        if catalog_loaded.elapsed() > Duration::from_secs(60) {
+            catalog = launcher_cache::load();
+            catalog_loaded = Instant::now();
+        }
+        let (changed, net_failed) = process(&db, &ag, &mut th, &art_dir, &req, &set, &catalog);
         if net_failed {
             // Offline or rate-limited: pause for a while and leave the game unchecked for the next run.
             backoff_until = Some(Instant::now() + Duration::from_secs(120));
@@ -643,15 +829,7 @@ mod tests {
 
     #[test]
     fn image_validation_rejects_junk() {
-        assert_eq!(
-            image_ext(
-                &vec![0xFF, 0xD8, 0xFF, 0xE0]
-                    .into_iter()
-                    .chain(vec![0u8; 600])
-                    .collect::<Vec<_>>()
-            ),
-            Some("jpg")
-        );
+        assert_eq!(image_ext(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0]), None);
         assert_eq!(image_ext(b"<html>not an image</html>"), None);
         assert_eq!(image_ext(&vec![0u8; 2000]), None);
     }
@@ -704,9 +882,31 @@ mod tests {
             title: "Obscure Thing".into(),
             steam_appid: None,
         };
-        let (changed, failed) = process(&db, &ag, &mut th, dir.path(), &req, &set);
+        let (changed, failed) = process(&db, &ag, &mut th, dir.path(), &req, &set, &[]);
         assert!(!changed && !failed);
         let games = db.load_games().unwrap();
         assert!(games[0].description.is_none() && games[0].cover_path.is_none());
+    }
+
+    #[test]
+    fn hashed_steam_assets_use_portraits_and_reject_untrusted_paths() {
+        let assets = serde_json::json!({"asset_url_format":"steam/apps/123/${FILENAME}?t=42","library_capsule_2x":"abcdef/library_capsule_2x.jpg","library_capsule":"../other.jpg"});
+        let urls = steam_asset_urls(123, &assets, &["library_capsule_2x", "library_capsule"]);
+        assert_eq!(urls,vec!["https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/123/abcdef/library_capsule_2x.jpg?t=42"]);
+        assert!(steam_asset_urls(124, &assets, &["library_capsule_2x"]).is_empty());
+    }
+
+    #[test]
+    fn banners_and_small_posters_need_upgrading() {
+        let dir = crate::testutil::tmp().unwrap();
+        for (name, w, h, good) in [
+            ("banner", 460, 215, false),
+            ("small", 300, 450, false),
+            ("poster", 600, 900, true),
+        ] {
+            let path = dir.path().join(format!("{name}.png"));
+            image::RgbaImage::new(w, h).save(&path).unwrap();
+            assert_eq!(good_cover(&Some(path)), good);
+        }
     }
 }

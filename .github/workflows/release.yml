@@ -16,6 +16,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
       - name: Validate release version
         shell: pwsh
         run: |

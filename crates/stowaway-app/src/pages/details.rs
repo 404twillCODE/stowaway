@@ -374,7 +374,7 @@ fn side_cards(app: &mut App, ui: &mut Ui, g: &Game) {
         ui.horizontal(|ui| {
             stat(
                 ui,
-                "Imported from launcher",
+                if g.launcher_playtime.len()>1 {"Highest launcher total"} else {"Imported from launcher"},
                 if g.imported_playtime_secs > 0 {
                     human_duration(g.imported_playtime_secs)
                 } else {
@@ -382,6 +382,15 @@ fn side_cards(app: &mut App, ui: &mut Ui, g: &Game) {
                 },
             );
         });
+        for source in &g.launcher_playtime {
+            ui.horizontal(|ui| {
+                ui.label(w::dim(source.platform.label()));
+                ui.label(egui::RichText::new(human_duration(source.seconds)).strong().color(p().text));
+            });
+        }
+        if g.launcher_playtime.len()>1 {
+            ui.label(w::dim("Source totals may overlap across platforms; the overall imported figure uses the highest reported total."));
+        }
         ui.label(
             egui::RichText::new(match g.last_played {
                 Some(t) => format!("Last played {}", rel_time(t)),

@@ -82,6 +82,7 @@ pub enum Msg {
     Update(Result<Option<crate::updater::Release>, String>),
     UpdateProgress(u64, u64),
     UpdateReady(Result<crate::updater::StagedUpdate, String>),
+    PlaytimeSynced(Result<stowaway_core::playtime::Report, String>),
 }
 
 pub struct Backend {
@@ -242,6 +243,10 @@ impl Backend {
                     });
                     let n = found.len();
                     let new_games = ingest(&mut db, found, &meta);
+                    if Settings::load(&db).import_launcher_playtime {
+                        let report = stowaway_core::playtime::sync(&db);
+                        repaint_tx(&ctx, &tx, Msg::PlaytimeSynced(report));
+                    }
                     let _ = db.refresh_availability();
                     let _ = db.finish_scan(scan_id, "finished", n, new_games);
                     Ok((n, new_games))
@@ -510,6 +515,23 @@ impl Backend {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             repaint_tx(&ctx, &tx, Msg::Update(crate::updater::check()));
+        });
+    }
+
+    pub fn sync_playtime(&self, file: Option<PathBuf>) {
+        let (tx, ctx, path) = (self.tx.clone(), self.ctx.clone(), self.paths.db.clone());
+        std::thread::spawn(move || {
+            let result = (|| {
+                let db = Db::open(&path).map_err(|e| e.to_string())?;
+                if let Some(file) = file {
+                    let rows = stowaway_core::playtime::read_file(&file)?;
+                    stowaway_core::playtime::apply(&db, &rows)
+                } else {
+                    stowaway_core::playtime::sync(&db)
+                }
+            })();
+            repaint_tx(&ctx, &tx, Msg::PlaytimeSynced(result));
+            repaint_tx(&ctx, &tx, Msg::Reload);
         });
     }
 

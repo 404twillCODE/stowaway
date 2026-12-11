@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-11
+
+### Fixed
+- Retrieve original high-resolution Steam portraits through the current hashed asset API. Revisit old cached banners and small thumbnails automatically.
+- Fit complete cover images into library tiles instead of cropping landscape photos into blurry portraits. Remove generated landscape filler art.
+- Detect installations managed by the new Epic Games Launcher Preview, including journal updates, removed installs and child/DLC filtering.
+
+### Added
+- Real publisher-supplied cover art from Epic and Xbox's local catalogs, plus the genuine Epic poster for Tarkov Arena.
+- Historical playtime from Epic Preview, Xbox cached MinutesPlayed, and GOG Galaxy alongside Steam. Missing statistics remain unavailable.
+- Settings → Launchers: open official launchers for account sign-in, sync recorded hours, and import JSON/CSV history from other supported launchers.
+- Per-launcher playtime in game details and library exports. Repeated imports update totals instead of accumulating duplicate hours.
+- Settings → Artwork can refresh original game covers while retaining custom image choices.
+
 ## [0.1.1] - 2026-12-10
 
 ### Added

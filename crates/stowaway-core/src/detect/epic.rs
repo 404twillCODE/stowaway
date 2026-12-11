@@ -31,7 +31,66 @@ pub fn manifests_dir() -> PathBuf {
 }
 
 pub fn detect() -> Vec<Discovered> {
-    detect_in(&manifests_dir())
+    let mut found = detect_in(&manifests_dir());
+    if let Some(root) = crate::launcher_cache::epic_root() {
+        found.extend(detect_v2_in(&root));
+    }
+    found
+}
+
+pub fn detect_v2_in(root: &Path) -> Vec<Discovered> {
+    let Ok(journal) = std::fs::read_to_string(root.join("installations.jsonl")) else {
+        return vec![];
+    };
+    let mut latest = std::collections::BTreeMap::new();
+    for line in journal.lines() {
+        let Ok(item) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if let Some(id) = item["installationId"].as_str() {
+            latest.insert(id.to_string(), item);
+        }
+    }
+    let cache = crate::launcher_cache::epic_in(root);
+    latest
+        .values()
+        .filter_map(|item| {
+            if item["complete"] != true
+                || item["parentInstallationId"]
+                    .as_str()
+                    .is_some_and(|p| !p.is_empty())
+                || item["platform"].as_str().is_some_and(|p| p != "Windows")
+            {
+                return None;
+            }
+            let id = item["artifactId"].as_str()?;
+            let game = cache.iter().find(|g| g.id == id)?;
+            let dir = PathBuf::from(item["dir"].as_str()?);
+            if !dir.is_dir() {
+                return None;
+            }
+            let uri = format!(
+                "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
+                crate::metadata::url_encode(item["namespace"].as_str()?),
+                crate::metadata::url_encode(item["itemId"].as_str()?),
+                crate::metadata::url_encode(id)
+            );
+            let mut d = Discovered::new(
+                Platform::Epic,
+                &game.title,
+                Launch::Uri(uri),
+                "epic-v2-cache",
+            );
+            d.external_id = Some(id.to_string());
+            d.exe = item["launchExecutable"]
+                .as_str()
+                .filter(|e| !e.is_empty())
+                .map(|e| dir.join(e.replace('/', "\\")));
+            d.install_dir = Some(dir);
+            d.imported_playtime_secs = game.seconds;
+            Some(d)
+        })
+        .collect()
 }
 
 pub fn detect_in(dir: &Path) -> Vec<Discovered> {
@@ -92,6 +151,39 @@ pub fn detect_in(dir: &Path) -> Vec<Discovered> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v2_journal_uses_latest_installation_state_and_skips_child_content() {
+        let t = crate::testutil::tmp().unwrap();
+        let cache = t.path().join("cache/prod/account/example");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("library-cache.json"),r#"{"items":[{"title":"Example","appId":{"appName":"Example","itemId":"item","namespaceId":"ns"}}]}"#).unwrap();
+        std::fs::write(
+            cache.join("playtime-cache.json"),
+            r#"{"items":[{"artifactId":"Example","totalTime":3600}]}"#,
+        )
+        .unwrap();
+        let game = t.path().join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let row = serde_json::json!({"installationId":"install","complete":true,"dir":game,"platform":"Windows","namespace":"ns","itemId":"item","artifactId":"Example","launchExecutable":"Game.exe"});
+        let child = serde_json::json!({"installationId":"dlc","parentInstallationId":"install","complete":true,"dir":game,"artifactId":"Example"});
+        std::fs::write(
+            t.path().join("installations.jsonl"),
+            format!("{row}\n{child}\n"),
+        )
+        .unwrap();
+        let found = detect_v2_in(t.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].imported_playtime_secs, Some(3600));
+        let mut removed = row.clone();
+        removed["complete"] = serde_json::Value::Bool(false);
+        std::fs::write(
+            t.path().join("installations.jsonl"),
+            format!("{row}\n{removed}\n"),
+        )
+        .unwrap();
+        assert!(detect_v2_in(t.path()).is_empty());
+    }
 
     #[test]
     fn parses_items_and_skips_dlc_and_broken() {

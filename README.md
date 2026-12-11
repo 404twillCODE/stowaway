@@ -11,9 +11,9 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 * **Detection** from launcher manifests, the registry, Start Menu and Desktop shortcuts, executable metadata and a confidence-scored classifier. Low-confidence finds go to a **review queue** instead of cluttering your library.
 * **Quick scan** (seconds) and **Deep scan** of any drives or folders: live progress, folders checked, ETA, pause / resume / cancel, junction-loop safe, cached between runs.
 * **Library** with grid, list and compact views; search; favourites; recently played; collections; tags; platform, genre and availability filters; six sort keys; multiple installs of one game with a chooser; hide, rename, remove (files are never touched).
-* **Artwork and details** from Steam's local cache and public store data, optionally SteamGridDB with your own key. Cached on disk, throttled, works offline. Every tile has a readable title-based landscape cover when official artwork is unavailable or loading. Set your own covers, backgrounds and logos.
+* **Real game artwork** from Steam's local cache and current portrait-asset API, Epic and Xbox catalogs, and optional SteamGridDB. Full posters stay visible instead of being cropped from small banners; existing low-resolution covers are revisited. Custom covers, backgrounds and logos are supported. Missing art is labeled as unavailable, never replaced by invented game artwork.
 * **Launching** the right way for each platform, with launch arguments and working directory, and state tracking (Launching, Running, Closing, Not running, Unavailable) based on the real game process. Clear error messages; no DRM tricks.
-* **Statistics** with recorded playtime kept separate from playtime imported from launchers.
+* **Statistics** with recorded playtime kept separate from launcher totals. Import Steam, Epic Launcher Preview, Xbox and GOG Galaxy history; view each source in game details. Open launchers to sign in and sync their cached history, or import recorded JSON/CSV totals from other launchers. See [launcher data and playtime](docs/LAUNCHER_DATA.md) for formats and availability.
 * **Big Picture** mode with controller support, tray icon with quick launch, optional Discord Rich Presence, start with Windows, desktop shortcuts, automatic database backups, import / export.
 * **Drive awareness:** unplug an external drive and its games are flagged *Unavailable* (not deleted); plug it back in and they return.
 * Dark and light themes, accent colours, interface scaling, and a **reduce motion** switch.
@@ -27,7 +27,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 | **Platforms** | **Big Picture** |
 | ![Platforms](docs/screenshots/platforms.png) | ![Big Picture](docs/screenshots/bigpicture.png) |
 
-(Screenshots were captured by the app itself from a generated demo library with made-up titles and show the original placeholder style. Current builds use title-based landscape covers when artwork is unavailable. With real games, covers, backgrounds and logos come from Steam and your own images.)
+(Screenshots were captured by the app itself from a demo library with made-up titles and show the original placeholder style. Current builds retrieve real provider artwork; missing artwork is explicitly labeled as unavailable.)
 
 ## Install
 
@@ -53,7 +53,7 @@ cargo test --workspace
 cargo run --release -p stowaway-app
 ```
 
-To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.1 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.1`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.2 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.2`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
 
 ## Documentation
 
@@ -65,7 +65,7 @@ To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) 
 
 ## Privacy and safety
 
-Stowaway keeps its library on your machine. Network traffic is optional artwork lookup (game titles go to Steam's public store, and to SteamGridDB only if you add your own key), startup/manual checks for GitHub releases, and update downloads you choose. Startup update checks can be disabled in Settings → General. Downloads are verified against the release's SHA-256 checksums before installation. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
+Stowaway keeps its library on your machine. Network traffic is optional artwork lookup (Steam, Epic/Microsoft image CDNs, and SteamGridDB if you add your own key), startup/manual checks for GitHub releases, and update downloads you choose. Launcher history is read locally; passwords, authentication files and session cookies are never opened. Sign-in stays with the official launcher. Startup update checks can be disabled in Settings → General. Downloads are verified against the release's SHA-256 checksums before installation. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
 
 ## License
 

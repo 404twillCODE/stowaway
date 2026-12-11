@@ -78,11 +78,22 @@ pub fn launch(install: &Install) -> Result<LaunchOutcome, String> {
                     "This launch link is not on the list of supported launcher protocols.".into(),
                 );
             }
-            shell_open(u, None, None)
-                .map_err(|e| format!("{e} ({} launcher link)", install.platform.label()))?;
+            let note = match shell_open(u, None, None) {
+                Ok(()) => format!("Opened through {}", install.platform.label()),
+                Err(_) if install.platform == Platform::Epic => {
+                    open_launcher(Platform::Epic)?;
+                    "Opened Epic Games Launcher. Select the game and press Play there.".into()
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "{error} ({} launcher link)",
+                        install.platform.label()
+                    ))
+                }
+            };
             Ok(LaunchOutcome {
                 pid: None,
-                note: Some(format!("Opened through {}", install.platform.label())),
+                note: Some(note),
             })
         }
         Launch::Exe(p) => {
@@ -150,6 +161,15 @@ pub fn launch(install: &Install) -> Result<LaunchOutcome, String> {
 
 /// Opens the launcher application of a platform (used by the Platforms page).
 pub fn open_launcher(platform: Platform) -> Result<(), String> {
+    if platform == Platform::Epic {
+        if let Some(path) = crate::detect::launcher_status()
+            .into_iter()
+            .find(|s| s.platform == platform)
+            .and_then(|s| s.path)
+        {
+            return shell_open(&path.to_string_lossy(), None, None);
+        }
+    }
     if let Some(uri) = crate::detect::launcher_launch_uri(platform) {
         return shell_open(uri, None, None);
     }
