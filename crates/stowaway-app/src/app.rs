@@ -1007,37 +1007,66 @@ impl App {
                 let sw = (bar.width() * 0.34).clamp(220.0, 460.0);
                 let sr =
                     Rect::from_center_size(pos2(bar.center().x, bar.center().y), vec2(sw, 30.0));
-                let sid = egui::Id::new("global_search");
-                let sresp = ui.interact(sr, sid, Sense::click());
-                let ft = theme::anim(ctx, sid.with("f"), sresp.hovered(), 0.16);
-                ui.painter().rect_filled(
-                    sr,
-                    CornerRadius::same(15),
-                    theme::mix(pal.bg2, pal.bg3, ft),
-                );
-                ui.painter().rect_stroke(
-                    sr,
-                    CornerRadius::same(15),
-                    Stroke::new(1.0, theme::mix(pal.line, pal.accent, ft)),
-                    StrokeKind::Inside,
-                );
-                crate::icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(pos2(sr.left() + 17.0, sr.center().y), vec2(15.0, 15.0)),
-                    Icon::Search,
-                    pal.faint,
-                );
-                ui.painter().text(
-                    pos2(sr.left() + 36.0, sr.center().y),
-                    Align2::LEFT_CENTER,
-                    "Search your library   Ctrl+K",
-                    FontId::proportional(13.5),
-                    pal.faint,
-                );
-                if sresp.clicked() {
-                    self.open_palette();
+                if self.ui.setup.is_none() {
+                    let sid = egui::Id::new("global_search");
+                    let sresp = ui.interact(sr, sid, Sense::click());
+                    let ft = theme::anim(ctx, sid.with("f"), sresp.hovered(), 0.16);
+                    ui.painter().rect_filled(
+                        sr,
+                        CornerRadius::same(15),
+                        theme::mix(pal.bg2, pal.bg3, ft),
+                    );
+                    ui.painter().rect_stroke(
+                        sr,
+                        CornerRadius::same(15),
+                        Stroke::new(1.0, theme::mix(pal.line, pal.accent, ft)),
+                        StrokeKind::Inside,
+                    );
+                    crate::icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(
+                            pos2(sr.left() + 17.0, sr.center().y),
+                            vec2(15.0, 15.0),
+                        ),
+                        Icon::Search,
+                        pal.faint,
+                    );
+                    let active_q = !self.q.is_empty();
+                    ui.painter().text(
+                        pos2(sr.left() + 36.0, sr.center().y),
+                        Align2::LEFT_CENTER,
+                        if active_q {
+                            format!("Filtering Library: {}", self.q)
+                        } else {
+                            "Search your library   Ctrl+K".to_string()
+                        },
+                        FontId::proportional(13.5),
+                        if active_q { pal.text } else { pal.faint },
+                    );
+                    let mut cleared = false;
+                    if active_q {
+                        let cr = Rect::from_center_size(
+                            pos2(sr.right() - 16.0, sr.center().y),
+                            vec2(20.0, 20.0),
+                        );
+                        let c = ui.interact(cr, egui::Id::new("clear_search"), Sense::click());
+                        crate::icons::paint(
+                            ui.painter(),
+                            cr.shrink(4.0),
+                            Icon::Close,
+                            if c.hovered() { pal.text } else { pal.dim },
+                        );
+                        if c.clicked() {
+                            self.q.clear();
+                            self.view_dirty = true;
+                            cleared = true;
+                        }
+                    }
+                    if sresp.clicked() && !cleared {
+                        self.open_palette();
+                    }
+                    sresp.on_hover_cursor(egui::CursorIcon::Text);
                 }
-                sresp.on_hover_cursor(egui::CursorIcon::Text);
             });
     }
 
@@ -1160,7 +1189,7 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .frame(egui::Frame::new().fill(pal.bg2).stroke(Stroke::new(1.0, pal.line)).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::same(22)))
+            .frame(egui::Frame::new().fill(theme::solid(pal.bg2, 245)).stroke(Stroke::new(1.0, pal.line)).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::same(22)))
             .fixed_size(vec2(440.0, 0.0))
             .show(ctx, |ui| {
                 match &mut self.dialog {

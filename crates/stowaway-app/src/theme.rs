@@ -81,10 +81,10 @@ pub fn palette(theme: Theme, accent_ix: usize, clarity: f32) -> Palette {
             Palette {
                 dark: true,
                 glass: true,
-                bg0: Color32::from_rgba_unmultiplied(0x0C, 0x0E, 0x14, a(238.0, 56.0)),
-                bg1: Color32::from_rgba_unmultiplied(0x10, 0x12, 0x1A, a(240.0, 92.0)),
-                bg2: Color32::from_rgba_unmultiplied(0x1C, 0x20, 0x2C, a(242.0, 130.0)),
-                bg3: Color32::from_rgba_unmultiplied(0x2C, 0x32, 0x44, a(246.0, 168.0)),
+                bg0: Color32::from_rgba_unmultiplied(0x0C, 0x0E, 0x14, a(238.0, 140.0)),
+                bg1: Color32::from_rgba_unmultiplied(0x10, 0x12, 0x1A, a(240.0, 166.0)),
+                bg2: Color32::from_rgba_unmultiplied(0x1C, 0x20, 0x2C, a(242.0, 196.0)),
+                bg3: Color32::from_rgba_unmultiplied(0x2C, 0x32, 0x44, a(246.0, 222.0)),
                 line: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, a(34.0, 54.0)),
                 text: Color32::from_rgb(0xF4, 0xF6, 0xFB),
                 dim: Color32::from_rgb(0xC0, 0xC6, 0xD6),
@@ -226,8 +226,9 @@ pub fn apply(ctx: &egui::Context, pal: Palette, reduce_motion: bool, scale: f32)
         egui::Visuals::light()
     };
     v.panel_fill = pal.bg0;
-    v.window_fill = pal.bg2;
-    v.extreme_bg_color = pal.bg1;
+    // dialogs, menus and dropdowns must stay readable even on the see-through theme
+    v.window_fill = solid(pal.bg2, 245);
+    v.extreme_bg_color = solid(pal.bg1, 235);
     v.faint_bg_color = pal.bg2;
     v.override_text_color = Some(pal.text);
     v.hyperlink_color = pal.accent;

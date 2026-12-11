@@ -311,7 +311,7 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
                             .chars()
                             .rev()
                             .collect();
-                        format!("Searching drives: {n} folders checked   {tail}")
+                        format!("Searching drives: {n} folders checked   ...{tail}")
                     })
                     .unwrap_or_default()
             } else if !app.scan_step.is_empty() {

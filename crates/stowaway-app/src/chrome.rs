@@ -217,7 +217,7 @@ impl App {
 
         // scrim: swallows clicks outside the panel and closes on click
         let scrim = egui::Area::new(egui::Id::new("pal_scrim"))
-            .order(egui::Order::Foreground)
+            .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
@@ -262,7 +262,7 @@ impl App {
                             .desired_width(width - 44.0)
                             .margin(vec2(22.0, 18.0));
                         let resp = ui.add(te);
-                        if self.ui.pal_focus {
+                        if self.ui.pal_focus || !resp.has_focus() {
                             resp.request_focus();
                             self.ui.pal_focus = false;
                         }
