@@ -1293,6 +1293,9 @@ impl App {
         let actions = std::mem::take(&mut self.actions);
         if !actions.is_empty() {
             self.ui.qgen += 1;
+            // an action changes what is on screen (page, toast, setting): draw the result now,
+            // not on the next unrelated event
+            ctx.request_repaint();
         }
         for a in actions {
             self.handle(ctx, a);
@@ -1876,6 +1879,20 @@ impl eframe::App for App {
         let t0 = std::time::Instant::now();
         self.update_inner(ctx, frame);
         self.dev_bench(ctx, t0.elapsed());
+        if let Ok(f) = std::env::var("STOWAWAY_SMOKE") {
+            // developer aid: log frames that took long enough to be felt as lag
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if ms > 10.0 {
+                use std::io::Write;
+                if let Ok(mut o) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(format!("{f}.slow"))
+                {
+                    let _ = writeln!(o, "{:.1}s {ms:.1}ms {:?}", ctx.input(|i| i.time), self.page);
+                }
+            }
+        }
         pace_frames();
     }
 
@@ -1992,6 +2009,10 @@ impl App {
         self.dialogs(ctx);
         self.toasts_ui(ctx);
         self.run_actions(ctx);
+        // a notification added after this frame's toast pass needs a frame of its own
+        if self.toasts.iter().any(|t| t.born == 0.0) {
+            ctx.request_repaint();
+        }
         self.dev_screenshots(ctx);
         self.dev_autoplay(ctx);
         self.dev_smoke(ctx);

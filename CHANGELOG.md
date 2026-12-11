@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-11
+
+### Fixed
+- Switching pages from the navigation bar no longer waits for the next mouse movement or timer before the page changes, which felt like lag.
+- Notifications appear immediately after an action instead of waiting for the next redraw.
+
 ## [0.1.19] - 2026-12-11
 
 ### Changed
