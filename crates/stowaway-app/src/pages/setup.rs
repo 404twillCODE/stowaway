@@ -146,7 +146,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     );
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_width(width);
-        egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+        egui::ScrollArea::vertical()
+            .id_salt(("scroll", app.page_t0.to_bits()))
+            .drag_to_scroll(false)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {

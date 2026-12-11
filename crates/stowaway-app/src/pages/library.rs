@@ -108,7 +108,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let real_rows = view.len().div_ceil(cols);
             // one extra empty row so the last games can scroll clear of the floating dock
             let rows = real_rows + 1;
-            egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+            egui::ScrollArea::vertical()
+                .id_salt(("scroll", app.page_t0.to_bits()))
+                .drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show_rows(ui, row_h, rows, |ui, range| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
@@ -133,7 +135,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         ViewMode::List | ViewMode::Compact => {
             let compact = mode == ViewMode::Compact;
             let rh = if compact { 34.0 } else { 62.0 } + 4.0;
-            egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+            egui::ScrollArea::vertical()
+                .id_salt(("scroll", app.page_t0.to_bits()))
+                .drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show_rows(ui, rh, view.len() + 2, |ui, range| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -268,7 +272,7 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
             app.settings.write().card_size = cs;
         }
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
-            app.actions.push(Action::SaveSettings);
+            app.actions.push(Action::SaveLook);
         }
         ui.add_space(8.0);
         if w::chip(ui, if *more { "Less" } else { "More" }, *more).clicked() {
@@ -297,7 +301,7 @@ fn filter_bar(app: &mut App, ui: &mut Ui) {
             if w::icon_button(ui, ic, tip, vm == m).clicked() {
                 vm = m;
                 app.settings.write().view_mode = m;
-                app.actions.push(Action::SaveSettings);
+                app.actions.push(Action::SaveLook);
             }
         }
         // genre
@@ -388,10 +392,6 @@ fn filter_bar(app: &mut App, ui: &mut Ui) {
                 app.filters.tag = if sel { None } else { Some(t) };
                 dirty = true;
             }
-        }
-        if app.filters.active() && w::ghost_button(ui, "Reset", Some(Icon::Close)).clicked() {
-            app.filters = Default::default();
-            dirty = true;
         }
     });
     if dirty {

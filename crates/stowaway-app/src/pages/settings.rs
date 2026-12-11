@@ -42,7 +42,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(10.0);
         });
-    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+    egui::ScrollArea::vertical()
+        .id_salt(("scroll", app.page_t0.to_bits()))
+        .drag_to_scroll(false)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             egui::Frame::new()

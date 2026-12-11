@@ -15,14 +15,14 @@ pub enum Kind {
 impl Kind {
     fn max_dim(self) -> u32 {
         match self {
-            Kind::Cover => 1200,
+            Kind::Cover => 640,
             Kind::Background => 1600,
             Kind::Logo => 600,
         }
     }
     fn cap(self) -> usize {
         match self {
-            Kind::Cover => 96,
+            Kind::Cover => 80,
             Kind::Background => 8,
             Kind::Logo => 32,
         }
@@ -196,6 +196,13 @@ impl ArtCache {
             }
             _ => None,
         }
+    }
+
+    /// True while the file is queued or still decoding (so callers don't fall back early).
+    pub fn is_pending(&self, path: &Path, kind: Kind) -> bool {
+        self.slots
+            .get(&(path.to_path_buf(), kind))
+            .is_some_and(|s| matches!(s.state, State::Pending))
     }
 
     pub fn clear(&mut self) {

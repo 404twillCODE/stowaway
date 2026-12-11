@@ -300,6 +300,7 @@ fn installs_card(app: &mut App, ui: &mut Ui, g: &Game) {
                         )
                     });
                     let orig = entry.clone();
+                    let saved = std::cell::Cell::new(false);
                     ui.add_space(6.0);
                     ui.collapsing("Launch options", |ui| {
                         ui.label(w::dim(
@@ -333,11 +334,12 @@ fn installs_card(app: &mut App, ui: &mut Ui, g: &Game) {
                                 args: entry.0.clone(),
                                 wd,
                             });
+                            saved.set(true);
                             entry = (inst.launch_args.clone(), String::new());
                             app.ui.args_edit.remove(&inst.id);
                         }
                     });
-                    if entry != orig {
+                    if entry != orig && !saved.get() {
                         app.ui.args_edit.insert(inst.id, entry);
                     }
                     if inst.platform.has_launcher() {

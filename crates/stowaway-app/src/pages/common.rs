@@ -231,7 +231,9 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
             FontId::proportional(11.5),
             pal.text,
         );
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        if ctx.input(|i| i.focused) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
     }
     // title + meta under the cover
     let title_rect = Rect::from_min_size(
@@ -598,7 +600,8 @@ pub fn card_strip(
             });
         }
     });
-    egui::ScrollArea::horizontal().drag_to_scroll(false)
+    egui::ScrollArea::horizontal()
+        .drag_to_scroll(false)
         .id_salt(id)
         .auto_shrink([false, true])
         .show(ui, |ui| {

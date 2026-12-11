@@ -259,6 +259,8 @@ pub struct App {
     pub tray: Option<crate::tray::TrayHandle>,
     pub loaded_once: bool,
     pub quitting: bool,
+    /// Backend asked for a reload; done once per frame however many results arrived.
+    pub reload_pending: bool,
     /// Last normal (not maximised) window rect: x, y, width, height.
     pub win_rect: Option<[f32; 4]>,
     pub win_maximized: bool,
@@ -353,6 +355,7 @@ impl App {
             tray,
             loaded_once: false,
             quitting: false,
+            reload_pending: false,
             win_rect: None,
             win_maximized: false,
             exe_path,
@@ -535,7 +538,7 @@ impl App {
     pub fn cover(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
         let anim = !theme::reduced();
         // A missing/broken custom cover must not mask a working provider image.
-        [
+        for p in [
             &g.user_cover,
             &g.cover_path,
             &g.user_background,
@@ -543,7 +546,16 @@ impl App {
         ]
         .into_iter()
         .flatten()
-        .find_map(|p| self.art.get(ctx, p, Kind::Cover, anim))
+        {
+            if let Some(a) = self.art.get(ctx, p, Kind::Cover, anim) {
+                return Some(a);
+            }
+            // still decoding: wait for it instead of decoding the fallback images too
+            if self.art.is_pending(p, Kind::Cover) {
+                return None;
+            }
+        }
+        None
     }
     pub fn background(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
         let anim = !theme::reduced();
@@ -583,9 +595,15 @@ impl App {
     // ------------------------------------------------------------ frame
 
     fn pump_backend(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.reload_pending) {
+            self.reload();
+        }
         while let Ok(m) = self.backend.rx.try_recv() {
             match m {
-                Msg::Reload => self.reload(),
+                Msg::Reload => {
+                    self.reload_pending = true;
+                    ctx.request_repaint();
+                }
                 Msg::ScanStep(s) => self.scan_step = s,
                 Msg::QuickDone { found, new_games } => {
                     let text = if new_games > 0 {
@@ -734,7 +752,7 @@ impl App {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let (ctrl, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
         let pressed = |k: Key| ctx.input(|i| i.key_pressed(k));
-        if self.bigpicture {
+        if self.bigpicture || self.ui.setup.is_some() {
             return;
         }
         if self.ui.pal_open || !matches!(self.dialog, Dialog::None) {
@@ -935,6 +953,10 @@ impl App {
         if matches!(self.dialog, Dialog::None) {
             return;
         }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.dialog = Dialog::None;
+            return;
+        }
         let pal = p();
         // dim backdrop that also blocks clicks to the page below
         let screen = ctx.screen_rect();
@@ -1109,9 +1131,11 @@ impl App {
                     Dialog::None => {}
                 }
             });
-        if let (Some(wr), Dialog::AddGame { .. }) = (win, &self.dialog) {
-            // clicking outside the card dismisses it
-            let clicked = ctx.input(|i| i.pointer.any_pressed());
+        if let (Some(wr), Dialog::AddGame { title, exe, args }) = (win, &self.dialog) {
+            // clicking outside the card dismisses it, unless that would throw away typing
+            let untouched =
+                title.trim().is_empty() && exe.trim().is_empty() && args.trim().is_empty();
+            let clicked = untouched && ctx.input(|i| i.pointer.any_pressed());
             let pos = ctx.input(|i| i.pointer.interact_pos());
             if clicked && pos.is_some_and(|p| !wr.response.rect.contains(p)) {
                 close = true;
@@ -1732,6 +1756,7 @@ impl eframe::App for App {
 impl App {
     fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // remember where the window is so it reopens in the same place and size
+        let z = ctx.zoom_factor();
         ctx.input(|i| {
             let v = i.viewport();
             let max = v.maximized.unwrap_or(false);
@@ -1739,7 +1764,9 @@ impl App {
             if !max && !v.minimized.unwrap_or(false) && !v.fullscreen.unwrap_or(false) {
                 if let (Some(o), Some(inn)) = (v.outer_rect, v.inner_rect) {
                     if o.min.x > -30000.0 && o.min.y > -30000.0 {
-                        self.win_rect = Some([o.min.x, o.min.y, inn.width(), inn.height()]);
+                        // egui points include the UI zoom; the OS window size does not
+                        self.win_rect =
+                            Some([o.min.x * z, o.min.y * z, inn.width() * z, inn.height() * z]);
                     }
                 }
             }
@@ -1916,6 +1943,7 @@ impl App {
             "home,library,details,platforms,discovery,stats,settings,bigpicture",
         ));
         let pages: Vec<&str> = pages.split(',').collect();
+        ctx.request_repaint_after(std::time::Duration::from_millis(50)); // keep the stepper ticking
         let now = ctx.input(|i| i.time);
         let step = self.ui.bp_row; // reuse as a step counter
         let t_step = self.ui.last_art_size_check; // reuse as last-step timestamp

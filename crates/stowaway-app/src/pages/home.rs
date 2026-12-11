@@ -244,7 +244,9 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let age = (now_t - app.page_t0).max(0.0) as f32;
     let amb = ambient(app, &ctx);
 
-    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
+    egui::ScrollArea::vertical()
+        .id_salt(("scroll", app.page_t0.to_bits()))
+        .drag_to_scroll(false)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let origin = ui.next_widget_position();
@@ -328,8 +330,10 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 ui.add_space(50.0);
                 section_label(ui, "Recently played");
                 ui.add_space(22.0);
-                let (cols, gap) = (6usize, 20.0);
+                let gap = 20.0;
                 let avail = full_w - SIDE * 2.0;
+                let target = 150.0 * app.settings.read().card_size.clamp(0.7, 1.5);
+                let cols = (((avail + gap) / (target + gap)).floor() as usize).max(2);
                 let cw = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(110.0);
                 for row in rest.chunks(cols) {
                     ui.horizontal(|ui| {
@@ -345,7 +349,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             ui.add_space(crate::chrome::DOCK_H);
         });
     if amb {
-        ctx.request_repaint_after(std::time::Duration::from_millis(40));
+        ctx.request_repaint_after(std::time::Duration::from_millis(66));
     } else if age < 2.2 {
         ctx.request_repaint();
     }
@@ -449,7 +453,8 @@ fn hero_buttons(app: &mut App, ui: &mut Ui, r: Rect, g: &Game, t: f32, amb: bool
         let rad = pr.height() / 2.0;
         let painter = ui.painter();
         // pulsing ring
-        if amb {
+        if amb && resp.hovered() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
             let k = (t % 1.9) / 1.9;
             let ring = pr.expand2(vec2(0.14 * pr.width() * k, 0.25 * pr.height() * k));
             painter.rect_stroke(
@@ -661,6 +666,8 @@ fn empty_state(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(30.0);
     });
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(100));
+    if scanning {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
 }
