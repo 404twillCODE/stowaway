@@ -2,6 +2,7 @@
 //! default so old/partial blobs always load.
 
 use crate::db::Db;
+use crate::model::Platform;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +69,7 @@ pub struct Settings {
     pub ui_scale: f32,
     pub view_mode: ViewMode,
     pub card_size: f32,
+    pub library_platform_order: Vec<Platform>,
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub close_to_tray: bool,
@@ -108,6 +110,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             view_mode: ViewMode::Grid,
             card_size: 1.0,
+            library_platform_order: Vec::new(),
             start_with_windows: false,
             start_minimized: false,
             close_to_tray: false,
@@ -136,6 +139,30 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn ordered_library_platforms(&self) -> Vec<Platform> {
+        let first = [
+            Platform::Steam,
+            Platform::Epic,
+            Platform::Xbox,
+            Platform::Standalone,
+        ];
+        let mut remaining = Platform::ALL;
+        remaining.sort_by_key(|platform| platform.label());
+        let mut order = Vec::with_capacity(Platform::ALL.len());
+        for platform in self
+            .library_platform_order
+            .iter()
+            .copied()
+            .chain(first)
+            .chain(remaining)
+        {
+            if !order.contains(&platform) {
+                order.push(platform);
+            }
+        }
+        order
+    }
+
     pub fn load(db: &Db) -> Settings {
         db.setting_get("settings")
             .ok()

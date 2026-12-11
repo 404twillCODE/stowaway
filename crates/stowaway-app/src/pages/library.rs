@@ -190,6 +190,62 @@ fn platform_dropdown(app: &mut App, ui: &mut Ui) -> bool {
     selected != previous
 }
 
+fn edit_platform_order(app: &mut App, ui: &mut Ui) -> bool {
+    let mut order = app.settings.read().ordered_library_platforms();
+    let mut move_to = None;
+    let mut reset = false;
+    ui.menu_button(
+        egui::RichText::new("Platform order").color(p().text),
+        |ui| {
+            ui.set_min_width(278.0);
+            egui::ScrollArea::vertical()
+                .max_height(248.0)
+                .show(ui, |ui| {
+                    for (index, platform) in order.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(w::dim(format!("{}.", index + 1)));
+                            ui.add_sized(
+                                [148.0, 20.0],
+                                egui::Label::new(
+                                    egui::RichText::new(platform.label()).color(p().text),
+                                ),
+                            );
+                            if ui
+                                .add_enabled(index > 0, egui::Button::new("↑"))
+                                .on_hover_text(format!("Move {} up", platform.label()))
+                                .clicked()
+                            {
+                                move_to = Some((index, index - 1));
+                            }
+                            if ui
+                                .add_enabled(index + 1 < order.len(), egui::Button::new("↓"))
+                                .on_hover_text(format!("Move {} down", platform.label()))
+                                .clicked()
+                            {
+                                move_to = Some((index, index + 1));
+                            }
+                        });
+                    }
+                });
+            ui.separator();
+            reset = ui.button("Restore default order").clicked();
+        },
+    );
+    if reset {
+        order.clear();
+    } else if let Some((from, to)) = move_to {
+        order.swap(from, to);
+    } else {
+        return false;
+    }
+    let mut settings = app.settings.write();
+    settings.library_platform_order = order;
+    settings.save(&app.db);
+    app.sort = SortKey::Platform;
+    app.sort_desc = false;
+    true
+}
+
 fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
     let mut dirty = false;
     ui.horizontal_wrapped(|ui| {
@@ -204,8 +260,12 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
         ] {
             let response = w::chip(ui, l, app.sort == k);
             let response = if k == SortKey::Platform {
-                response.on_hover_text("Keep games together by their default platform, then sort A–Z within each platform.")
-            } else { response };
+                response.on_hover_text(
+                    "Use your platform order, then sort games A–Z within each platform.",
+                )
+            } else {
+                response
+            };
             if response.clicked() && app.sort != k {
                 app.sort = k;
                 app.sort_desc = false;
@@ -214,6 +274,7 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
         }
         ui.add_space(8.0);
         dirty |= platform_dropdown(app, ui);
+        dirty |= edit_platform_order(app, ui);
         ui.add_space(8.0);
         ui.allocate_ui_with_layout(
             vec2(180.0, 24.0),

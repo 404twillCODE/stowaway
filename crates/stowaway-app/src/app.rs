@@ -75,14 +75,28 @@ impl SortKey {
 }
 
 /// Sort only the filtered view; each library entry remains unique.
-fn sort_library_view(games: &[Game], v: &mut [usize], sort: SortKey, descending: bool) {
+fn sort_library_view(
+    games: &[Game],
+    v: &mut [usize],
+    sort: SortKey,
+    descending: bool,
+    settings: &Settings,
+) {
     let key_alpha = |g: &Game| {
         let t = g.display_title().to_lowercase();
         t.strip_prefix("the ").map(String::from).unwrap_or(t)
     };
     match sort {
         SortKey::Platform => {
-            v.sort_by_cached_key(|&i| (games[i].primary_platform().label(), key_alpha(&games[i])))
+            let order = settings.ordered_library_platforms();
+            v.sort_by_cached_key(|&i| {
+                let game = &games[i];
+                let rank = order
+                    .iter()
+                    .position(|&p| p == game.primary_platform())
+                    .unwrap_or(order.len());
+                (rank, key_alpha(game))
+            });
         }
         SortKey::Alpha => v.sort_by_cached_key(|&i| key_alpha(&games[i])),
         SortKey::Playtime => v.sort_by_key(|&i| games[i].total_playtime()),
@@ -127,23 +141,46 @@ mod library_sort_tests {
             .unwrap()
             .user_title = Some("Beta renamed".into());
         let mut view: Vec<usize> = (0..games.len()).rev().collect();
-        sort_library_view(&games, &mut view, SortKey::Platform, false);
+        sort_library_view(
+            &games,
+            &mut view,
+            SortKey::Platform,
+            false,
+            &Settings::default(),
+        );
         let titles: Vec<_> = view.iter().map(|&i| games[i].display_title()).collect();
         assert_eq!(
             titles,
-            ["Cobalt", "Delta", "The Alpha", "Beta renamed", "Bravo"]
+            ["The Alpha", "Beta renamed", "Cobalt", "Bravo", "Delta"]
         );
-        assert_eq!(games[view[2]].installs.len(), 2);
+        assert_eq!(games[view[0]].installs.len(), 2);
         let platforms: Vec<_> = view.iter().map(|&i| games[i].primary_platform()).collect();
         assert_eq!(
             platforms,
             [
+                Platform::Steam,
+                Platform::Steam,
                 Platform::Epic,
+                Platform::Xbox,
                 Platform::Standalone,
-                Platform::Steam,
-                Platform::Steam,
-                Platform::Xbox
             ]
+        );
+        let settings = Settings {
+            library_platform_order: vec![Platform::Xbox, Platform::Standalone, Platform::Xbox],
+            ..Default::default()
+        };
+        settings.save(&db);
+        sort_library_view(
+            &games,
+            &mut view,
+            SortKey::Platform,
+            false,
+            &Settings::load(&db),
+        );
+        let titles: Vec<_> = view.iter().map(|&i| games[i].display_title()).collect();
+        assert_eq!(
+            titles,
+            ["Bravo", "Delta", "The Alpha", "Beta renamed", "Cobalt"]
         );
     }
 
@@ -167,11 +204,12 @@ mod library_sort_tests {
             },
         ];
         let mut view = vec![0, 1, 2];
-        sort_library_view(&games, &mut view, SortKey::Alpha, false);
+        let settings = Settings::default();
+        sort_library_view(&games, &mut view, SortKey::Alpha, false, &settings);
         assert_eq!(view, [1, 2, 0]);
-        sort_library_view(&games, &mut view, SortKey::Playtime, false);
+        sort_library_view(&games, &mut view, SortKey::Playtime, false, &settings);
         assert_eq!(view, [1, 2, 0]);
-        sort_library_view(&games, &mut view, SortKey::Playtime, true);
+        sort_library_view(&games, &mut view, SortKey::Playtime, true, &settings);
         assert_eq!(view, [0, 2, 1]);
     }
 }
@@ -621,7 +659,13 @@ impl App {
             }
             v.push(i);
         }
-        sort_library_view(&self.games, &mut v, self.sort, self.sort_desc);
+        sort_library_view(
+            &self.games,
+            &mut v,
+            self.sort,
+            self.sort_desc,
+            &self.settings.read(),
+        );
         self.view = v;
         self.view_dirty = false;
     }
