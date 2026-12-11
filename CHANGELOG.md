@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-11
+
+### Added
+- Customize and save the Library platform order beside the platform filter. The default starts with Steam, Epic Games, Xbox / Game Pass, and Standalone. Games are still alphabetical within each platform.
+
 ## [0.1.8] - 2026-12-11
 
 ### Added
