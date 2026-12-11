@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-11
+
+### Added
+- New look: a floating bottom dock replaces the side rail, and Ctrl+K opens a command palette (Enter plays, Tab opens details, Ctrl+Enter shows every match in the library).
+- Dark and Light themes redesigned, plus a new Glass theme with a clarity slider for how see-through the window is (Settings -> Appearance).
+- First-run setup page: pick a look, then Stowaway scans your launchers and every fixed drive for games. Settings -> Appearance -> Run setup again repeats it.
+
+### Changed
+- Discovery moved to a button in the title bar with a review badge.
+- Default accent colour is now blue.
+
 ## [0.1.2] - 2026-12-11
 
 ### Fixed

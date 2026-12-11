@@ -53,7 +53,7 @@ cargo test --workspace
 cargo run --release -p stowaway-app
 ```
 
-To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.2 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.2`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.3 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.3`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
 
 ## Documentation
 
