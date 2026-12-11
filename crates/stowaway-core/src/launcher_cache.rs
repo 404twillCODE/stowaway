@@ -285,11 +285,21 @@ pub fn load() -> Vec<CachedGame> {
     games
 }
 
-pub fn find_art<'a>(games: &'a [CachedGame], title: &str) -> impl Iterator<Item = &'a CachedGame> {
+pub fn find_art<'a>(
+    games: &'a [CachedGame],
+    title: &str,
+    identifiers: &[(crate::model::Platform, String)],
+) -> impl Iterator<Item = &'a CachedGame> {
     let title = normalize_title(title);
-    games
-        .iter()
-        .filter(move |g| normalize_title(&g.title) == title)
+    let identifiers = identifiers.to_vec();
+    games.iter().filter(move |g| {
+        normalize_title(&g.title) == title
+            || identifiers.iter().any(|(platform, id)| {
+                (*platform == g.platform
+                    || (*platform == Platform::MsStore && g.platform == Platform::Xbox))
+                    && (&g.id == id || g.aliases.contains(id))
+            })
+    })
 }
 
 #[cfg(test)]

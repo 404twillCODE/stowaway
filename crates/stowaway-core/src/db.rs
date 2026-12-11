@@ -1069,7 +1069,7 @@ impl Db {
             return Err(Error::Other("backup file is corrupt".into()));
         }
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if v < 1 || v > SCHEMA_VERSION {
+        if !(1..=SCHEMA_VERSION).contains(&v) {
             return Err(Error::Other(format!(
                 "unsupported backup schema version {v}"
             )));

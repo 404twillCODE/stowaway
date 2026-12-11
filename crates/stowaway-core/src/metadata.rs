@@ -183,15 +183,36 @@ fn store_art(db: &Db, art_dir: &Path, game: i64, slot: ArtSlot, name: &str, byte
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    let path = dir.join(format!("{name}.{ext}"));
-    // remove stale variants with another extension
-    for e in ["jpg", "png", "webp"] {
-        let _ = std::fs::remove_file(dir.join(format!("{name}.{e}")));
-    }
+    let revision = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let path = dir.join(format!("{name}-{revision}.{ext}"));
     if std::fs::write(&path, bytes).is_err() {
         return false;
     }
-    db.set_provider_art(game, slot, &path).is_ok()
+    if db.set_provider_art(game, slot, &path).is_err() {
+        let _ = std::fs::remove_file(&path);
+        return false;
+    }
+    // Publish the complete new image first. A failed download/write must never
+    // remove the previous working cover or change its database pointer.
+    if let Ok(files) = std::fs::read_dir(&dir) {
+        for file in files.flatten() {
+            let old = file.path();
+            let stem = old.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            if old != path
+                && (stem == name || stem.starts_with(&format!("{name}-")))
+                && old
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|e| ["jpg", "png", "webp"].contains(&e))
+            {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+    true
 }
 
 /// Looks for a file called `name` within `dir`, up to two levels (Steam's cache nests by hash).
@@ -507,7 +528,7 @@ fn process(
     if let Some(id) = appid {
         let [cover, hero, logo, _header] = local_steam_art(id);
         let read = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::read(p).ok());
-        if !have_cover && !(upgrade && set.online) {
+        if !(have_cover || upgrade && set.online) {
             if let Some(b) = read(&cover).filter(|_| good_cover(&cover)) {
                 have_cover = store_art(db, art_dir, req.game_id, ArtSlot::Cover, "cover", &b);
                 changed |= have_cover;
@@ -537,7 +558,10 @@ fn process(
     if set.online {
         // Prefer real first-party portraits already associated with the game in
         // Epic/Xbox. Never replace a user-selected cover (stored separately).
-        for game in launcher_cache::find_art(catalog, &req.title) {
+        let identifiers=db.conn().prepare("SELECT platform,external_id FROM installs WHERE game_id=?1 AND external_id IS NOT NULL")
+            .ok().and_then(|mut stmt|stmt.query_map([req.game_id],|row|Ok((crate::model::Platform::from_str(&row.get::<_,String>(0)?),row.get::<_,String>(1)?)))
+                .ok().map(|rows|rows.flatten().collect::<Vec<_>>())).unwrap_or_default();
+        for game in launcher_cache::find_art(catalog, &req.title, &identifiers) {
             for (present, slot, name, url) in [
                 (have_cover, ArtSlot::Cover, "cover", game.cover.as_deref()),
                 (
