@@ -2404,19 +2404,29 @@ impl App {
 /// drivers/compositors, and without this an animation or scroll redraws hundreds of times a second.
 fn pace_frames() {
     use std::sync::{Mutex, OnceLock};
-    static MIN: OnceLock<std::time::Duration> = OnceLock::new();
-    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    use std::time::{Duration, Instant};
+    static MIN: OnceLock<Duration> = OnceLock::new();
+    // when the next frame is due; advancing it by a fixed step keeps frame times even
+    static DUE: Mutex<Option<Instant>> = Mutex::new(None);
     let min = *MIN.get_or_init(|| {
         let hz = crate::win::refresh_rate_hz().clamp(30, 360);
-        std::time::Duration::from_micros(1_000_000 / u64::from(hz))
+        Duration::from_micros(1_000_000 / u64::from(hz))
     });
-    let mut last = LAST.lock().unwrap();
-    if let Some(prev) = *last {
-        let target = prev + min;
-        let now = std::time::Instant::now();
-        if target > now {
-            std::thread::sleep(target - now);
+    let mut due = DUE.lock().unwrap();
+    let now = Instant::now();
+    let target = match *due {
+        // idle gap or running behind: restart the schedule instead of bursting to catch up
+        Some(d) if d + min > now && d <= now + min => d,
+        _ => now,
+    };
+    if target > now {
+        let coarse = target - Duration::from_micros(350);
+        if coarse > now {
+            std::thread::sleep(coarse - now);
+        }
+        while Instant::now() < target {
+            std::hint::spin_loop();
         }
     }
-    *last = Some(std::time::Instant::now());
+    *due = Some(target + min);
 }

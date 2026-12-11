@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-11
+
+### Changed
+- Settings is centred: the title, the tab row and the settings cards sit in the middle of the window.
+- Smoother scrolling: frames are now paced on an even schedule instead of sleeping a variable amount, which removes the uneven stepping at high refresh rates.
+
 ## [0.1.17] - 2026-12-11
 
 ### Changed

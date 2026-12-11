@@ -1,6 +1,5 @@
 //! Settings, backups, and library import/export.
 
-use super::common::*;
 use crate::app::{Action, App, Dialog};
 use crate::backend::ToastKind;
 use crate::icons::Icon;
@@ -32,14 +31,32 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             bottom: 0,
         })
         .show(ui, |ui| {
-            page_header(ui, "Settings", "");
-            ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new("Settings")
+                        .font(theme::heading(30.0))
+                        .color(pal.text),
+                );
+            });
+            ui.add_space(12.0);
+            // the tab row is centred using its own width from the previous frame
+            let row_id = egui::Id::new("settings-tab-row-w");
+            let row_w: f32 = ui.ctx().data(|d| d.get_temp(row_id)).unwrap_or(0.0);
+            let lead = ((ui.available_width() - row_w) / 2.0).max(0.0);
+            let r = ui.horizontal(|ui| {
+                ui.add_space(lead);
                 for (i, t) in TABS.iter().enumerate() {
                     if w::chip(ui, t, app.ui.settings_tab == i).clicked() {
                         app.ui.settings_tab = i;
                     }
                 }
             });
+            let measured = r.response.rect.width() - lead;
+            if (measured - row_w).abs() > 0.5 {
+                ui.ctx().data_mut(|d| d.insert_temp(row_id, measured));
+                ui.ctx().request_repaint();
+            }
             ui.add_space(10.0);
         });
     egui::ScrollArea::vertical()
@@ -48,46 +65,61 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: 28,
-                    right: 28,
-                    top: 0,
-                    bottom: 112,
-                })
-                .show(ui, |ui| {
-                    ui.set_max_width(860.0);
-                    let before = app.settings.read().clone();
-                    let tab = app.ui.settings_tab;
-                    match tab {
-                        0 => appearance(app, ui),
-                        1 => general(app, ui),
-                        2 => scanning(app, ui),
-                        3 => artwork(app, ui),
-                        4 => launchers(app, ui),
-                        5 => data(app, ui),
-                        _ => about(app, ui),
-                    }
-                    let after = app.settings.read().clone();
-                    if serde_json::to_string(&before).ok() != serde_json::to_string(&after).ok() {
-                        if before.start_with_windows != after.start_with_windows
-                            || before.start_minimized != after.start_minimized
-                        {
-                            app.actions.push(Action::ApplyStartup);
-                        }
-                        let mut probe = before.clone();
-                        probe.glass_clarity = after.glass_clarity;
-                        probe.display_name = after.display_name.clone();
-                        probe.accent_hex = after.accent_hex.clone();
-                        if serde_json::to_string(&probe).ok() == serde_json::to_string(&after).ok()
-                        {
-                            app.actions.push(Action::SaveLook);
-                        } else {
-                            app.actions.push(Action::SaveSettings);
-                        }
-                    }
-                    let _ = pal;
+            let avail = ui.available_width();
+            let col = 860.0_f32.min(avail - 56.0).max(300.0);
+            let lead = ((avail - col) / 2.0).max(0.0);
+            let gap = ui.spacing().item_spacing.x;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(lead);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    ui.set_width(col);
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            bottom: 112,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(col);
+                            let before = app.settings.read().clone();
+                            let tab = app.ui.settings_tab;
+                            match tab {
+                                0 => appearance(app, ui),
+                                1 => general(app, ui),
+                                2 => scanning(app, ui),
+                                3 => artwork(app, ui),
+                                4 => launchers(app, ui),
+                                5 => data(app, ui),
+                                _ => about(app, ui),
+                            }
+                            let after = app.settings.read().clone();
+                            if serde_json::to_string(&before).ok()
+                                != serde_json::to_string(&after).ok()
+                            {
+                                if before.start_with_windows != after.start_with_windows
+                                    || before.start_minimized != after.start_minimized
+                                {
+                                    app.actions.push(Action::ApplyStartup);
+                                }
+                                let mut probe = before.clone();
+                                probe.glass_clarity = after.glass_clarity;
+                                probe.display_name = after.display_name.clone();
+                                probe.accent_hex = after.accent_hex.clone();
+                                if serde_json::to_string(&probe).ok()
+                                    == serde_json::to_string(&after).ok()
+                                {
+                                    app.actions.push(Action::SaveLook);
+                                } else {
+                                    app.actions.push(Action::SaveSettings);
+                                }
+                            }
+                            let _ = pal;
+                        });
                 });
+            });
         });
 }
 
