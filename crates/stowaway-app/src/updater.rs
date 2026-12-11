@@ -122,7 +122,7 @@ fn checksum(text: &str, name: &str) -> Result<String, String> {
 fn verify(path: &Path, expected: &str) -> Result<(), String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
-    if size < 2 || size > MAX_DOWNLOAD {
+    if !(2..=MAX_DOWNLOAD).contains(&size) {
         return Err("Invalid update file size".into());
     }
     let mut magic = [0u8; 2];
@@ -334,7 +334,20 @@ pub fn apply_update(plan: &Path) -> Result<(), String> {
     }
     verify(&p.download, &p.sha256)?;
     wait_for_parent(p.parent_pid)?;
-    let backup = replace(&p.download, &p.target, &p.sha256)?;
+    let backup = match replace(&p.download, &p.target, &p.sha256) {
+        Ok(backup) => backup,
+        Err(error) => {
+            // The app has already exited. Reopen the unchanged executable when
+            // folder permissions or another instance prevent replacement.
+            let _ = Command::new(&p.target)
+                .env("STOWAWAY_DATA", &p.data_root)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            return Err(error);
+        }
+    };
     let restarted = Command::new(&p.target)
         .env("STOWAWAY_DATA", &p.data_root)
         .stdin(Stdio::null())
