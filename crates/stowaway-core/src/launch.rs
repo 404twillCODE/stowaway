@@ -208,7 +208,7 @@ pub fn reveal_file(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Creates `<Desktop>\<title>.lnk` that runs `stowaway.exe --launch <game_id>`.
+/// Creates `<Desktop>\<title>.lnk` that runs the current launcher with `--launch <game_id>`.
 /// Data reaches PowerShell only through environment variables, never through the command text.
 pub fn create_desktop_shortcut(
     title: &str,
@@ -251,7 +251,7 @@ pub fn create_desktop_shortcut(
         .env("SW_LINK", &link)
         .env("SW_EXE", stowaway_exe)
         .env("SW_ARGS", format!("--launch {game_id}"))
-        .env("SW_DESC", format!("Launch {safe} with Stowaway"))
+        .env("SW_DESC", format!("Launch {safe} with Launched"))
         .output()
         .map_err(|e| e.to_string())?;
     if out.status.success() && link.exists() {
@@ -279,13 +279,21 @@ pub fn set_run_at_startup(enabled: bool, exe: &Path, minimized: bool) -> Result<
         if minimized {
             v.push_str(" --minimized");
         }
-        k.set_value("Stowaway", &v).map_err(|e| e.to_string())
-    } else {
+        k.set_value("Launched", &v).map_err(|e| e.to_string())?;
         match k.delete_value("Stowaway") {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.to_string()),
         }
+    } else {
+        for name in ["Launched", "Stowaway"] {
+            match k.delete_value(name) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
     }
 }
 

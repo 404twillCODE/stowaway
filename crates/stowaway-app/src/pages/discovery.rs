@@ -101,7 +101,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         w::section_title(ui, "Emulator libraries");
-                        ui.label(w::dim("Point Stowaway at a ROM folder and an emulator; each ROM becomes a launchable entry."));
+                        ui.label(w::dim("Point Launched at a ROM folder and an emulator; each ROM becomes a launchable entry."));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if w::ghost_button(ui, "Add emulator", Some(Icon::Plus)).clicked() {
@@ -157,7 +157,7 @@ fn review_queue(app: &mut App, ui: &mut Ui) {
         ui.horizontal(|ui| {
             w::section_title(ui, &format!("Needs review ({})", items.len()));
         });
-        ui.label(w::dim("These look like games but Stowaway is not sure. Confirm the ones you want in the library."));
+        ui.label(w::dim("These look like games but Launched is not sure. Confirm the ones you want in the library."));
         ui.add_space(6.0);
         for (gid, inst) in items.iter().take(40) {
             let title = app.game(*gid).map(|g| g.display_title().to_string()).unwrap_or_default();

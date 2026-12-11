@@ -42,7 +42,7 @@ struct Plan {
 fn agent(timeout: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(timeout)))
-        .user_agent("Stowaway-GameLauncher")
+        .user_agent("Launched-GameLauncher")
         .build()
         .into()
 }
@@ -57,7 +57,8 @@ fn release_from_json(v: &Value, current: &str) -> Result<Option<Release>, String
     if version <= current || !version.pre.is_empty() {
         return Ok(None);
     }
-    let asset_name = format!("stowaway-{version}-x64.exe");
+    let new_name = format!("launched-{version}-x64.exe");
+    let legacy_name = format!("stowaway-{version}-x64.exe");
     let assets = v["assets"].as_array().ok_or("Release has no downloads")?;
     let asset = |name: &str| {
         assets
@@ -65,13 +66,16 @@ fn release_from_json(v: &Value, current: &str) -> Result<Option<Release>, String
             .find(|a| a["name"].as_str() == Some(name))
             .ok_or_else(|| format!("Release is missing {name}"))
     };
-    let executable = asset(&asset_name)?;
+    let (asset_name, executable) = match asset(&new_name) {
+        Ok(executable) => (new_name, executable),
+        Err(_) => (legacy_name.clone(), asset(&legacy_name)?),
+    };
     let trusted_url = |a: &Value| -> Result<String, String> {
         let url = a["browser_download_url"]
             .as_str()
             .ok_or("Download has no URL")?;
         if !url.starts_with(&format!("{DOWNLOADS}{tag}/")) {
-            return Err("Release download is outside the Stowaway repository".into());
+            return Err("Release download is outside the Launched repository".into());
         }
         Ok(url.to_string())
     };
@@ -208,7 +212,7 @@ pub fn download(
         }
         verify(&part, &digest)?;
         fs::rename(&part, &downloaded).map_err(|e| e.to_string())?;
-        let helper = stage.join("stowaway-updater.exe");
+        let helper = stage.join("launched-updater.exe");
         fs::copy(&target, &helper).map_err(|e| e.to_string())?;
         let plan = stage.join("update.json");
         let contents = serde_json::to_vec(&Plan {
@@ -265,7 +269,7 @@ fn wait_for_parent(pid: u32) -> Result<(), String> {
     if status == 0 {
         Ok(())
     } else {
-        Err("Stowaway did not close in time. Your current app was kept.".into())
+        Err("Launched did not close in time. Your current app was kept.".into())
     }
 }
 
@@ -302,7 +306,7 @@ fn replace_with(
     if let Err(e) = rename(target, &backup) {
         let _ = fs::remove_file(&fresh);
         return Err(format!(
-            "Close other Stowaway windows and retry the update: {e}"
+            "Close other Launched windows and retry the update: {e}"
         ));
     }
     if let Err(e) = rename(&fresh, target) {
@@ -406,6 +410,32 @@ mod tests {
         assert!(release_from_json(&bad, "0.1.0").is_err());
         bad["assets"] = serde_json::json!([]);
         assert!(release_from_json(&bad, "0.1.0").is_err());
+    }
+    #[test]
+    fn renamed_assets_are_preferred_and_legacy_releases_still_work() {
+        let mut value = release("v1.0.0");
+        let legacy = release_from_json(&value, "0.1.3").unwrap().unwrap();
+        assert_eq!(legacy.asset_name, "stowaway-1.0.0-x64.exe");
+        let mut renamed = value["assets"][0].clone();
+        renamed["name"] = Value::String("launched-1.0.0-x64.exe".into());
+        renamed["browser_download_url"] =
+            Value::String(format!("{DOWNLOADS}v1.0.0/launched-1.0.0-x64.exe"));
+        value["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(renamed.clone());
+        let both = release_from_json(&value, "0.1.3").unwrap().unwrap();
+        assert_eq!(both.asset_name, "launched-1.0.0-x64.exe");
+        assert!(both.asset_url.ends_with("/launched-1.0.0-x64.exe"));
+        value["assets"][0] = renamed;
+        value["assets"].as_array_mut().unwrap().pop();
+        assert_eq!(
+            release_from_json(&value, "0.1.3")
+                .unwrap()
+                .unwrap()
+                .asset_name,
+            "launched-1.0.0-x64.exe"
+        );
     }
     #[test]
     fn checksums_reject_missing_and_corrupt_downloads() {

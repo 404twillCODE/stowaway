@@ -1,4 +1,4 @@
-//! Stowaway's visual identity: warm "ship's-hold" ink surfaces with a single signal accent.
+//! Launched's visual identity: warm "ship's-hold" ink surfaces with a single signal accent.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,

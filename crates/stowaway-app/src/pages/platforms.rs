@@ -12,7 +12,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let pal = p();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: 8, bottom: 112 }).show(ui, |ui| {
-            page_header(ui, "Platforms", "Launchers and stores Stowaway knows how to read. Games always launch through their own launcher.");
+            page_header(ui, "Platforms", "Launchers and stores Launched knows how to read. Games always launch through their own launcher.");
             let games = app.games.clone();
             let launchers = app.launchers.clone();
             let n = ((ui.available_width() / 330.0) as usize).clamp(1, 4);

@@ -27,11 +27,14 @@ impl AppPaths {
         }
     }
 
-    /// Resolves the data root. Order: `STOWAWAY_DATA` env override (used by tests and
+    /// Resolves the data root. Order: `LAUNCHED_DATA` or legacy `STOWAWAY_DATA` override (used by tests and
     /// benchmarks), portable mode (a `portable.flag` file or `data` dir beside the exe),
-    /// then `%APPDATA%\Stowaway`.
+    /// then the existing Stowaway data folder. Keep this stable across the rename
+    /// so existing libraries, artwork and settings are available without moving files.
     pub fn resolve() -> AppPaths {
-        if let Some(p) = std::env::var_os("STOWAWAY_DATA") {
+        if let Some(p) =
+            std::env::var_os("LAUNCHED_DATA").or_else(|| std::env::var_os("STOWAWAY_DATA"))
+        {
             return AppPaths::at(Path::new(&p), false);
         }
         if let Ok(exe) = std::env::current_exe() {

@@ -168,7 +168,7 @@ fn about_card(app: &mut App, ui: &mut Ui, g: &Game) {
                 }
             }
             None => {
-                ui.label(w::dim("No description available. Stowaway never invents details; it only shows what a provider returned."));
+                ui.label(w::dim("No description available. Launched never invents details; it only shows what a provider returned."));
                 let online = app.settings.read().online_metadata;
                 ui.add_space(6.0);
                 if online {
@@ -363,7 +363,7 @@ fn side_cards(app: &mut App, ui: &mut Ui, g: &Game) {
         ui.horizontal(|ui| {
             stat(
                 ui,
-                "Recorded by Stowaway",
+                "Recorded by Launched",
                 if g.local_playtime_secs > 0 {
                     human_duration(g.local_playtime_secs)
                 } else {

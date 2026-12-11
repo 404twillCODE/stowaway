@@ -198,7 +198,7 @@ fn general(app: &mut App, ui: &mut Ui) {
         w::setting_row(
             ui,
             "Start with Windows",
-            "Adds Stowaway to your Windows startup apps (current user only).",
+            "Adds Launched to your Windows startup apps (current user only).",
             |ui| {
                 w::toggle(ui, &mut s.start_with_windows);
             },
@@ -222,7 +222,7 @@ fn general(app: &mut App, ui: &mut Ui) {
         w::setting_row(
             ui,
             "Hide when a game starts",
-            "Gets Stowaway out of the way while you play.",
+            "Gets Launched out of the way while you play.",
             |ui| {
                 w::toggle(ui, &mut s.minimize_on_launch);
             },
@@ -244,7 +244,7 @@ fn general(app: &mut App, ui: &mut Ui) {
     group(ui, "Updates", |ui| {
         {
             let mut s = settings.write();
-            w::setting_row(ui, "Check for updates on startup", "Looks for new releases on GitHub when Stowaway opens. You choose when to download and restart to install.", |ui| {
+            w::setting_row(ui, "Check for updates on startup", "Looks for new releases on GitHub when Launched opens. You choose when to download and restart to install.", |ui| {
                 w::toggle(ui, &mut s.check_updates_on_start);
             });
         }
@@ -298,7 +298,7 @@ fn scanning(app: &mut App, ui: &mut Ui) {
         let mut s = settings.write();
         w::setting_row(
             ui,
-            "Scan when Stowaway starts",
+            "Scan when Launched starts",
             "A quick scan runs a moment after launch.",
             |ui| {
                 w::toggle(ui, &mut s.auto_scan_on_start);
@@ -416,7 +416,7 @@ fn launchers(app: &mut App, ui: &mut Ui) {
             let mut settings = settings.write();
             w::setting_row(
                 ui,
-                "Import hours when Stowaway opens",
+                "Import hours when Launched opens",
                 "Read historical playtime saved by supported launchers on this PC.",
                 |ui| {
                     w::toggle(ui, &mut settings.import_launcher_playtime);
@@ -560,12 +560,12 @@ fn data(app: &mut App, ui: &mut Ui) {
         if w::ghost_button(ui, "Open data folder", Some(Icon::Folder)).clicked() {
             app.actions.push(Action::OpenFolder(app.paths.root.clone()));
         }
-        ui.label(egui::RichText::new("Portable mode: create a file named portable.flag next to stowaway.exe and the data folder moves beside it.").size(11.5).color(p().faint));
+        ui.label(egui::RichText::new("Portable mode: create a file named portable.flag next to launched.exe and the data folder moves beside it.").size(11.5).color(p().faint));
     });
 }
 
 fn about(app: &mut App, ui: &mut Ui) {
-    group(ui, "Stowaway", |ui| {
+    group(ui, "Launched", |ui| {
         ui.label(
             egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                 .font(theme::heading(18.0)),
@@ -574,7 +574,7 @@ fn about(app: &mut App, ui: &mut Ui) {
             "A universal game launcher for Windows. MIT licensed.",
         ));
         ui.add_space(6.0);
-        ui.label(w::dim("Stowaway never deletes or modifies game files, bypasses DRM, or launches games any way other than their own launcher or executable."));
+        ui.label(w::dim("Launched never deletes or modifies game files, bypasses DRM, or launches games any way other than their own launcher or executable."));
         ui.add_space(6.0);
         if w::ghost_button(ui, "Open project page", Some(Icon::Chevron)).clicked() {
             let _ = stowaway_core::launch::shell_open(
@@ -609,7 +609,7 @@ fn about(app: &mut App, ui: &mut Ui) {
 
 pub fn export_library(app: &mut App) {
     let Some(path) = rfd::FileDialog::new()
-        .set_file_name("stowaway-library.json")
+        .set_file_name("launched-library.json")
         .add_filter("JSON", &["json"])
         .save_file()
     else {
@@ -666,7 +666,7 @@ pub fn import_library(app: &mut App) {
         return app.toast("That file is not valid JSON.", ToastKind::Error);
     };
     if doc.get("format").and_then(|v| v.as_str()) != Some("stowaway-library") {
-        return app.toast("That is not a Stowaway export.", ToastKind::Error);
+        return app.toast("That is not a Launched export.", ToastKind::Error);
     }
     let mut coll_ids: std::collections::HashMap<String, i64> = app
         .collections

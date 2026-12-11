@@ -1,10 +1,10 @@
 # Launcher artwork and recorded hours
 
-Stowaway uses real game artwork. Steam's current asset API provides the hashed portrait URLs and their larger variants. Epic Launcher Preview and Xbox app caches provide original publisher poster URLs. Posters retain their complete image; a landscape image is fitted instead of being enlarged into a cropped portrait. On first opening 0.1.2, existing small images and banners are revisited automatically. Settings → Artwork → Refresh original game covers runs that lookup again. Custom cover choices remain separate.
+Launched uses real game artwork. Steam's current asset API provides the hashed portrait URLs and their larger variants. Epic Launcher Preview and Xbox app caches provide original publisher poster URLs. Posters retain their complete image; a landscape image is fitted instead of being enlarged into a cropped portrait. On first opening 0.1.2, existing small images and banners are revisited automatically. Settings → Artwork → Refresh original game covers runs that lookup again. Custom cover choices remain separate.
 
 ## Account sign-in and syncing
 
-Open Settings → Launchers, choose **Open launcher / sign in**, and sign in normally in the official launcher. Open its library or the game's statistics, then choose **Sync recorded hours** in Stowaway. Stowaway does not collect passwords or open the launcher's authentication storage. It imports history that the signed-in launcher has saved on this Windows account.
+Open Settings → Launchers, choose **Open launcher / sign in**, and sign in normally in the official launcher. Open its library or the game's statistics, then choose **Sync recorded hours** in Launched. Launched does not collect passwords or open the launcher's authentication storage. It imports history that the signed-in launcher has saved on this Windows account.
 
 | Launcher | Automatic local source | Availability |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ These caches are read-only. Missing values stay unavailable, rather than being t
 
 ## Playtime file format
 
-Choose **Import playtime file** under Settings → Launchers. Use UTF-8 JSON or CSV, with `platform`, `title` (or `external_id`), and exactly one unit column: `seconds`, `minutes`, or `hours`. Fractional hours are accepted. Platform names include `steam`, `epic`, `xbox`, `gog`, `ea`, `ubisoft`, `battlenet`, `rockstar`, `amazon`, `riot`, `itch`, and the other platform identifiers Stowaway supports.
+Choose **Import playtime file** under Settings → Launchers. Use UTF-8 JSON or CSV, with `platform`, `title` (or `external_id`), and exactly one unit column: `seconds`, `minutes`, or `hours`. Fractional hours are accepted. Platform names include `steam`, `epic`, `xbox`, `gog`, `ea`, `ubisoft`, `battlenet`, `rockstar`, `amazon`, `riot`, `itch`, and the other platform identifiers Launched supports.
 
 ```csv
 platform,title,hours
@@ -37,4 +37,4 @@ xbox,Another example,4.25
 
 Files are limited to 16 MB and 10,000 records. Invalid rows, ambiguous units, negative/non-finite values, and durations above 100 years are rejected before import. Matches use a provider ID first, then an unambiguous exact normalized title. Unmatched records do not add uninstalled games to the library. Re-importing the same history keeps the maximum reported total per launcher and does not add that duration again.
 
-Game Details lists each launcher separately. Because services can report overlapping cross-platform history, the existing overall imported figure retains the highest reported total, rather than adding source totals blindly. Stowaway-recorded sessions remain a separate figure. Native library exports and database backups preserve the source breakdown.
+Game Details lists each launcher separately. Because services can report overlapping cross-platform history, the existing overall imported figure retains the highest reported total, rather than adding source totals blindly. Launched-recorded sessions remain a separate figure. Native library exports and database backups preserve the source breakdown.

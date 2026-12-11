@@ -259,7 +259,7 @@ fn run(rx: Receiver<Command>, etx: Sender<Event>, any_running: Arc<AtomicBool>, 
             }
         }
 
-        // processes found for games we weren't tracking => started outside Stowaway
+        // processes found for games we weren't tracking => started outside Launched
         for (g, (install, pids)) in &seen {
             let a = active.entry(*g).or_insert_with(|| Active {
                 install_id: *install,

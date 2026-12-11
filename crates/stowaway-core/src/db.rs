@@ -1061,7 +1061,7 @@ impl Db {
         Ok(())
     }
 
-    /// Validates that `file` is a usable Stowaway database.
+    /// Validates that `file` is a usable Launched database.
     pub fn validate_backup(file: &Path) -> Result<()> {
         let conn = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let ok: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;

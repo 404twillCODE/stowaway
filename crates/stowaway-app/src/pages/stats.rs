@@ -21,7 +21,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let games = app.games.clone();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: 8, bottom: 112 }).show(ui, |ui| {
-            page_header(ui, "Statistics", "Playtime Stowaway recorded itself is kept apart from totals imported from launchers.");
+            page_header(ui, "Statistics", "Playtime Launched recorded itself is kept apart from totals imported from launchers.");
             let days = RANGES[app.ui.stats_range.min(3)].1;
             ui.horizontal(|ui| {
                 for (i, (l, _)) in RANGES.iter().enumerate() {
@@ -39,7 +39,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
 
             let tiles = [
                 (format!("Recorded, last {}", RANGES[app.ui.stats_range.min(3)].0), if total_rec > 0 { human_duration(total_rec) } else { "—".into() }, format!("{} sessions", sessions.len())),
-                ("Recorded, all time".to_string(), if all_local > 0 { human_duration(all_local) } else { "—".into() }, "tracked by Stowaway".to_string()),
+                ("Recorded, all time".to_string(), if all_local > 0 { human_duration(all_local) } else { "—".into() }, "tracked by Launched".to_string()),
                 ("Imported from launchers".to_string(), if all_imported > 0 { human_duration(all_imported) } else { "—".into() }, "reported by Steam and others".to_string()),
                 ("Games played".to_string(), games.iter().filter(|g| g.total_playtime() > 0).count().to_string(), format!("of {}", games.len())),
             ];
@@ -64,7 +64,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 w::section_title(ui, "Recorded playtime per day");
                 if sessions.is_empty() {
                     ui.add_space(6.0);
-                    ui.label(w::dim("No sessions recorded in this period yet. Play a game from Stowaway and it shows up here."));
+                    ui.label(w::dim("No sessions recorded in this period yet. Play a game from Launched and it shows up here."));
                     ui.add_space(6.0);
                 } else {
                     bar_chart(ui, &sessions, days);

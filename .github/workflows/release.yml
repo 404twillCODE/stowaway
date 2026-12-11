@@ -37,11 +37,13 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
           New-Item -ItemType Directory -Force dist, dist/portable | Out-Null
-          Copy-Item target/release/stowaway.exe dist/portable/stowaway.exe
+          Copy-Item target/release/launched.exe dist/portable/launched.exe
           Copy-Item LICENSE, README.md dist/portable/
           New-Item -ItemType File dist/portable/portable.flag | Out-Null
-          Compress-Archive -Path dist/portable/* -DestinationPath "dist/Stowaway-$v-portable-x64.zip"
-          Copy-Item target/release/stowaway.exe "dist/stowaway-$v-x64.exe"
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/Launched-$v-portable-x64.zip"
+          Copy-Item target/release/launched.exe "dist/launched-$v-x64.exe"
+          # Older Stowaway installs look for this exact filename when updating.
+          Copy-Item target/release/launched.exe "dist/stowaway-$v-x64.exe"
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer/stowaway.iss
           Move-Item installer/Output/*.exe dist/

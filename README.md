@@ -1,8 +1,8 @@
-<p align="center"><img src="assets/logo.png" width="96" alt="Stowaway"></p>
+<p align="center"><img src="assets/logo.png" width="96" alt="Launched"></p>
 
-# Stowaway
+# Launched
 
-A fast, private, universal game launcher for Windows 11. Stowaway finds the games already installed on your PC (Steam, Epic, GOG, Xbox / Game Pass, Ubisoft Connect, EA, Battle.net, Rockstar, Riot, Amazon, itch.io, portable and standalone games, emulator ROM libraries) and puts them in one quick, good-looking library. It is written in Rust with a GPU-rendered UI, keeps everything in a local SQLite database, needs no account and no paid service, and **never deletes or modifies your game files**.
+A fast, private, universal game launcher for Windows 11. Launched finds the games already installed on your PC (Steam, Epic, GOG, Xbox / Game Pass, Ubisoft Connect, EA, Battle.net, Rockstar, Riot, Amazon, itch.io, portable and standalone games, emulator ROM libraries) and puts them in one quick, good-looking library. It is written in Rust with a GPU-rendered UI, keeps everything in a local SQLite database, needs no account and no paid service, and **never deletes or modifies your game files**.
 
 ![Home](docs/screenshots/home.png)
 
@@ -33,13 +33,13 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 
 Download from the [latest release](https://github.com/404twillCODE/stowaway/releases/latest):
 
-* **`Stowaway-<version>-setup-x64.exe`**: installer (per-user, no admin needed; optional desktop shortcut and start-with-Windows).
-* **`Stowaway-<version>-portable-x64.zip`**: unzip anywhere and run `stowaway.exe`. The zip contains a `portable.flag` file, so all data stays in a `data` folder beside the exe.
-* **`stowaway-<version>-x64.exe`**: the bare executable.
+* **`Launched-<version>-setup-x64.exe`**: installer (per-user, no admin needed; optional desktop shortcut and start-with-Windows).
+* **`Launched-<version>-portable-x64.zip`**: unzip anywhere and run `launched.exe`. The zip contains a `portable.flag` file, so all data stays in a `data` folder beside the exe.
+* **`launched-<version>-x64.exe`**: the bare executable.
 
 Windows may show a SmartScreen warning because the binaries are not code-signed. Checksums are in `SHA256SUMS.txt`.
 
-**First launch:** Stowaway runs a quick scan automatically. Open **Discovery** to review uncertain finds, add folders, or run a deep scan. Press **Ctrl+K** to search, **F10** for Big Picture.
+**First launch:** Launched runs a quick scan automatically. Open **Discovery** to review uncertain finds, add folders, or run a deep scan. Press **Ctrl+K** to search, **F10** for Big Picture.
 
 ## Build from source
 
@@ -48,12 +48,14 @@ Requirements: Windows 10/11, Rust (stable, MSVC toolchain) and the Visual Studio
 ```powershell
 git clone https://github.com/404twillCODE/stowaway.git
 cd stowaway
-cargo build --release -p stowaway-app      # target\release\stowaway.exe
+cargo build --release -p stowaway-app      # target\release\launched.exe
 cargo test --workspace
 cargo run --release -p stowaway-app
 ```
 
-To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.3 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.3`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.4 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.4`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
+
+Launched was previously named Stowaway. Existing library data stays in the same Stowaway data folder, and old library exports still import normally. `LAUNCHED_DATA` can override the data root; the legacy `STOWAWAY_DATA` override also remains supported. Rust crate names and this repository's URL remain unchanged. Releases include a legacy executable filename so existing installations can update in place. New logo concepts are reviewed separately; this rename keeps the current icon.
 
 ## Documentation
 
@@ -65,7 +67,7 @@ To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) 
 
 ## Privacy and safety
 
-Stowaway keeps its library on your machine. Network traffic is optional artwork lookup (Steam, Epic/Microsoft image CDNs, and SteamGridDB if you add your own key), startup/manual checks for GitHub releases, and update downloads you choose. Launcher history is read locally; passwords, authentication files and session cookies are never opened. Sign-in stays with the official launcher. Startup update checks can be disabled in Settings → General. Downloads are verified against the release's SHA-256 checksums before installation. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
+Launched keeps its library on your machine. Network traffic is optional artwork lookup (Steam, Epic/Microsoft image CDNs, and SteamGridDB if you add your own key), startup/manual checks for GitHub releases, and update downloads you choose. Launcher history is read locally; passwords, authentication files and session cookies are never opened. Sign-in stays with the official launcher. Startup update checks can be disabled in Settings → General. Downloads are verified against the release's SHA-256 checksums before installation. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
 
 ## License
 

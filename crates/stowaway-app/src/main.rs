@@ -20,7 +20,7 @@ use stowaway_core::paths::AppPaths;
 fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
     let _ = paths.ensure();
-    let file_appender = tracing_appender::rolling::daily(&paths.logs, "stowaway.log");
+    let file_appender = tracing_appender::rolling::daily(&paths.logs, "launched.log");
     let (nb, guard) = tracing_appender::non_blocking(file_appender);
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,stowaway=debug"));
@@ -55,7 +55,7 @@ fn main() -> eframe::Result {
             .and_then(|p| updater::apply_update(std::path::Path::new(p)));
         if let Err(e) = result {
             rfd::MessageDialog::new()
-                .set_title("Stowaway update")
+                .set_title("Launched update")
                 .set_description(e)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -74,7 +74,7 @@ fn main() -> eframe::Result {
         Err(e) => {
             tracing::error!("cannot open database: {e}");
             rfd::MessageDialog::new()
-                .set_title("Stowaway")
+                .set_title("Launched")
                 .set_description(format!("The library database could not be opened:\n{e}"))
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -98,7 +98,7 @@ fn main() -> eframe::Result {
                 });
             if let Err(e) = result {
                 rfd::MessageDialog::new()
-                    .set_title("Stowaway")
+                    .set_title("Launched")
                     .set_description(e)
                     .set_level(rfd::MessageLevel::Error)
                     .show();

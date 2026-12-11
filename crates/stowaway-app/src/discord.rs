@@ -66,7 +66,7 @@ impl Discord {
                     let Some(f) = pipe.as_mut() else { continue };
                     nonce += 1;
                     let activity = match &want {
-                        Some(title) => serde_json::json!({ "details": format!("Playing {title}"), "state": "via Stowaway", "timestamps": { "start": chrono::Utc::now().timestamp() } }),
+                        Some(title) => serde_json::json!({ "details": format!("Playing {title}"), "state": "via Launched", "timestamps": { "start": chrono::Utc::now().timestamp() } }),
                         None => serde_json::Value::Null,
                     };
                     let payload = serde_json::json!({ "cmd": "SET_ACTIVITY", "args": { "pid": pid, "activity": activity }, "nonce": nonce.to_string() });

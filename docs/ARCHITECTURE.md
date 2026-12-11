@@ -1,6 +1,6 @@
 # Architecture
 
-Stowaway is a Cargo workspace with two crates.
+Launched is a Cargo workspace with two crates.
 
 | Crate | Role |
 | --- | --- |
@@ -62,7 +62,7 @@ Local first (Steam's own library cache, no network), then Steam's public store A
 
 ## Security posture
 
-* Never deletes or modifies game files; removal only edits Stowaway's own database.
+* Never deletes or modifies game files; removal only edits Launched's own database.
 * Runs as the current user; no service, no admin requirement.
-* The SteamGridDB key is stored locally and is excluded from exports. The only outbound HTTP User-Agent is the generic `Stowaway-GameLauncher`.
+* The SteamGridDB key is stored locally and is excluded from exports. The only outbound HTTP User-Agent is the generic `Launched-GameLauncher`.
 * Launch commands come from the database, are validated, and are never passed through a shell.

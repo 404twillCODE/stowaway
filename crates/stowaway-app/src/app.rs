@@ -310,7 +310,7 @@ impl App {
         let backend = Backend::new(cc.egui_ctx.clone(), paths.clone(), settings.clone());
         let _ = db.close_stale_scans();
         let tray = crate::tray::create(cc.egui_ctx.clone(), backend.tx.clone());
-        let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("stowaway.exe"));
+        let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("launched.exe"));
         let mut app = App {
             paths,
             db,
@@ -692,7 +692,7 @@ impl App {
                     self.ui.update_checking = false;
                     self.ui.update_msg = Some(match r {
                         Ok(Some(release)) => {
-                            let message = format!("Stowaway {} is available.", release.version);
+                            let message = format!("Launched {} is available.", release.version);
                             self.ui.update_release = Some(release);
                             self.toast(
                                 format!("{message} Open Settings → General to update."),
@@ -717,7 +717,7 @@ impl App {
                         Ok(staged) => {
                             self.ui.update_ready = Some(staged);
                             self.ui.update_msg = Some(
-                                "Update verified and ready. Restart Stowaway to install it.".into(),
+                                "Update verified and ready. Restart Launched to install it.".into(),
                             );
                             self.toast(
                                 "Update ready. Open Settings to restart and install.",
@@ -894,7 +894,7 @@ impl App {
                 ui.painter().text(
                     pos2(mark.right() + 10.0, bar.center().y),
                     Align2::LEFT_CENTER,
-                    "Stowaway",
+                    "Launched",
                     theme::heading(16.0),
                     pal.text,
                 );
@@ -1244,7 +1244,7 @@ impl App {
             .show(ctx, |ui| {
                 match &mut self.dialog {
                     Dialog::AddGame { title, exe, args } => {
-                        ui.label(w::dim("Pick the game's executable. Stowaway only stores the path; files are never touched."));
+                        ui.label(w::dim("Pick the game's executable. Launched only stores the path; files are never touched."));
                         ui.add_space(8.0);
                         ui.label("Title");
                         ui.add(egui::TextEdit::singleline(title).desired_width(f32::INFINITY));
@@ -1799,7 +1799,7 @@ impl App {
                     if let Some(release) = self.ui.update_release.clone() {
                         self.ui.update_downloading = true;
                         self.ui.update_msg =
-                            Some("Downloading update… You can keep using Stowaway.".into());
+                            Some("Downloading update… You can keep using Launched.".into());
                         self.backend.download_update(release);
                     }
                 }
@@ -2329,7 +2329,7 @@ impl App {
         painter.text(
             c + vec2(0.0, 30.0),
             Align2::CENTER_CENTER,
-            "Stowaway",
+            "Launched",
             theme::heading(26.0),
             theme::with_alpha(pal.text, (255.0 * a) as u8),
         );

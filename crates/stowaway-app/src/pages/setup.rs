@@ -1,4 +1,4 @@
-//! First-run setup: pick a look, then watch Stowaway go through the machine and find your games.
+//! First-run setup: pick a look, then watch Launched go through the machine and find your games.
 
 use crate::app::{paint_logo, Action, App, Page};
 use crate::theme::{self, p};
@@ -171,7 +171,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
 fn choose_look(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
     let pal = p();
     ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new("Welcome to Stowaway").font(theme::heading(32.0)));
+        ui.label(egui::RichText::new("Welcome to Launched").font(theme::heading(32.0)));
         ui.label(w::dim(
             "Pick a look. You can change it any time in Settings.",
         ));
@@ -288,7 +288,7 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
         ui.label(w::dim(if launchers_done && !deep {
             "Everything has been checked. Your library is ready."
         } else if launchers_done {
-            "Launchers are checked. Stowaway is now walking your drives for anything else."
+            "Launchers are checked. Launched is now walking your drives for anything else."
         } else {
             "Checking Steam, Epic, GOG, Xbox, Ubisoft and the rest."
         }));

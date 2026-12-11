@@ -35,7 +35,7 @@ pub fn create(ctx: egui::Context, tx: Sender<Msg>) -> Option<TrayHandle> {
     let ids: Arc<Mutex<HashMap<String, TrayCmd>>> = Arc::new(Mutex::new(HashMap::new()));
     let menu = build_menu(&[], &ids)?;
     let tray = TrayIconBuilder::new()
-        .with_tooltip("Stowaway")
+        .with_tooltip("Launched")
         .with_icon(icon)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
@@ -84,7 +84,7 @@ fn build_menu(
 ) -> Option<Menu> {
     let menu = Menu::new();
     let mut map = HashMap::new();
-    let open = MenuItem::new("Open Stowaway", true, None);
+    let open = MenuItem::new("Open Launched", true, None);
     map.insert(open.id().0.clone(), TrayCmd::Show);
     menu.append(&open).ok()?;
     if !recent.is_empty() {

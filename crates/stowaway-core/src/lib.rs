@@ -1,4 +1,4 @@
-//! Stowaway core: game model, database, detection, scanning, launching,
+//! Launched core: game model, database, detection, scanning, launching,
 //! process tracking and metadata. UI-free so it can be tested headlessly.
 
 pub mod classify;

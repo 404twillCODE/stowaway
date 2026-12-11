@@ -57,7 +57,7 @@ impl MetadataService {
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
-        .user_agent("Stowaway-GameLauncher")
+        .user_agent("Launched-GameLauncher")
         .build()
         .into()
 }

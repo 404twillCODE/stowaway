@@ -7,8 +7,8 @@ fn main() {
         if ico.exists() {
             let mut res = winresource::WindowsResource::new();
             res.set_icon(ico.to_str().unwrap());
-            res.set("ProductName", "Stowaway");
-            res.set("FileDescription", "Stowaway game launcher");
+            res.set("ProductName", "Launched");
+            res.set("FileDescription", "Launched game launcher");
             res.set("LegalCopyright", "MIT License");
             if let Err(e) = res.compile() {
                 println!("cargo:warning=could not embed icon/version resource: {e}");

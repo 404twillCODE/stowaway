@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-11
+
+### Changed
+- Rename the app to Launched throughout its interface, Windows product information, installer, downloads and documentation. The current icon stays in place while new logo concepts are reviewed separately.
+- Preserve the existing library location, portable data, export format and installer identity. Old installations can still find updates under the legacy executable asset name.
+
 ## [0.1.3] - 2026-12-11
 
 ### Added
