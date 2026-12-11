@@ -142,7 +142,7 @@ impl ArtCache {
             ctx.request_repaint();
         }
         // evict per kind (cheap checks first: this runs every frame)
-        if self.slots.len() <= 20 || self.frame % 15 != 0 {
+        if self.slots.len() <= 20 || !self.frame.is_multiple_of(15) {
             return;
         }
         for kind in [Kind::Cover, Kind::Thumb, Kind::Background, Kind::Logo] {

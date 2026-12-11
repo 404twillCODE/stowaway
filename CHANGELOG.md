@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-11
+
+### Changed
+- Much lighter on the machine: drawing is capped at 60 frames a second (it could run at several hundred while scrolling, which cost up to 20% GPU). Scrolling now uses a few percent of one CPU core and well under 1% GPU.
+- Library cards use smaller cover images, cutting graphics memory by about three quarters and removing re-loading while scrolling; images are prepared off the UI thread.
+- Home no longer redraws continuously while idle.
+- Developer smoke test: `STOWAWAY_SMOKE=<file>` tours every page and setting while an outside script scrolls and samples CPU, GPU and memory.
+
 ## [0.1.14] - 2026-12-11
 
 ### Changed
