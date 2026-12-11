@@ -69,7 +69,7 @@ fn main() -> eframe::Result {
     }));
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    let db = match Db::open(&paths.db) {
+    let mut db = match Db::open(&paths.db) {
         Ok(d) => d,
         Err(e) => {
             tracing::error!("cannot open database: {e}");
@@ -81,6 +81,15 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     };
+
+    // one-time tidy-up of entries made by older, cruder drive-scan rules
+    match db.repair_standalone() {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("repaired {n} drive-scan entries"),
+        Err(e) => tracing::warn!("library repair skipped: {e}"),
+    }
+
+    let _ = db.recheck_missing_art();
 
     // `--launch <id>`: used by desktop shortcuts. Launch and exit without opening a window.
     if let Some(pos) = args.iter().position(|a| a == "--launch") {

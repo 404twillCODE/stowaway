@@ -205,9 +205,22 @@ pub fn image_cover(painter: &Painter, rect: Rect, art: &Art, alpha: f32, round: 
 /// are fitted, rather than zoomed until they become blurry portrait crops.
 pub fn image_poster(painter: &Painter, rect: Rect, art: &Art, round: u8) {
     painter.rect_filled(rect, CornerRadius::same(round), p().bg2);
-    let scale = (rect.width() / art.size.x).min(rect.height() / art.size.y);
+    let aspect = art.size.x / art.size.y.max(1.0);
+    if aspect < 0.85 {
+        // a real poster: show all of it
+        let scale = (rect.width() / art.size.x).min(rect.height() / art.size.y);
+        let fitted = Rect::from_center_size(rect.center(), art.size * scale);
+        image_cover(painter, fitted, art, 1.0, round, 0.5);
+        return;
+    }
+    // Landscape art, a square logo or a program icon: fill the card with a dimmed, zoomed copy
+    // of the image and show the whole picture on top, so no card ever looks half empty.
+    image_cover(painter, rect, art, 0.38, round, 0.5);
+    let small = art.size.x <= 300.0 && aspect < 1.3; // icons stay modest instead of blowing up
+    let max_w = rect.width() * if small { 0.52 } else { 0.9 };
+    let scale = (max_w / art.size.x).min(rect.height() * 0.6 / art.size.y);
     let fitted = Rect::from_center_size(rect.center(), art.size * scale);
-    image_cover(painter, fitted, art, 1.0, round, 0.5);
+    image_cover(painter, fitted, art, 1.0, if small { 12 } else { 6 }, 0.5);
 }
 
 /// Vertical or horizontal gradient overlay.

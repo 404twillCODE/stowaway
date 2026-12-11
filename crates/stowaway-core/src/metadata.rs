@@ -296,20 +296,58 @@ fn resolve_appid(
     );
     let v = http_json(ag, &url, None)?;
     let want = normalize_title(title);
-    let hit = v
-        .get("items")
-        .and_then(|i| i.as_array())
-        .and_then(|a| {
+    let items = v.get("items").and_then(|i| i.as_array());
+    let name_of = |it: &Value| it.get("name").and_then(|n| n.as_str()).map(normalize_title);
+    let exact = items.and_then(|a| {
+        a.iter()
+            .find(|it| name_of(it).as_deref() == Some(want.as_str()))
+    });
+    // otherwise a near match: one name contains the other and they are about the same length
+    let near = || {
+        items.and_then(|a| {
             a.iter().find(|it| {
-                it.get("name")
-                    .and_then(|n| n.as_str())
-                    .is_some_and(|n| normalize_title(n) == want)
+                name_of(it).is_some_and(|n| {
+                    let (short, long) = if n.len() < want.len() {
+                        (&n, &want)
+                    } else {
+                        (&want, &n)
+                    };
+                    short.len() >= 6
+                        && long.starts_with(short.as_str())
+                        && short.len() * 10 >= long.len() * 7
+                })
             })
         })
+    };
+    let hit = exact
+        .or_else(near)
         .and_then(|it| it.get("id").and_then(|i| i.as_u64()))
         .map(|i| i as u32);
     let _ = db.meta_put(&key, &hit.map(|h| h.to_string()).unwrap_or_default());
     Ok(hit)
+}
+
+/// For a demo or playtest, the id of the full game, read from the cached store details.
+fn steam_fullgame_id(db: &Db, appid: u32) -> Option<u32> {
+    let (body, _) = db.meta_get(&format!("steam:app:{appid}")).ok().flatten()?;
+    let v: Value = serde_json::from_str(&body).ok()?;
+    let id = &v[appid.to_string()]["data"]["fullgame"]["appid"];
+    id.as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| id.as_u64().map(|n| n as u32))
+}
+
+/// "Some Game Demo" -> "Some Game": the title to search for when a demo has no portrait art.
+fn without_demo_suffix(title: &str) -> Option<String> {
+    let t = title.trim();
+    for suffix in [" Demo", " Playtest", " Beta", " Prologue", " Free Trial"] {
+        if let Some(base) = t.strip_suffix(suffix) {
+            if base.trim().len() >= 3 {
+                return Some(base.trim().to_string());
+            }
+        }
+    }
+    None
 }
 
 fn steam_asset_urls(appid: u32, assets: &Value, names: &[&str]) -> Vec<String> {
@@ -679,6 +717,26 @@ fn process(
                 }
             }
         }
+        // 2b. A demo or playtest has no portrait of its own: borrow the full game's.
+        if !have_cover && !net_failed {
+            let parent = appid.and_then(|id| steam_fullgame_id(db, id)).or_else(|| {
+                let base = without_demo_suffix(&req.title)?;
+                resolve_appid(db, ag, th, &base).unwrap_or_default()
+            });
+            if let Some(pid) = parent {
+                let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{pid}");
+                for f in ["library_600x900_2x.jpg", "library_600x900.jpg"] {
+                    th.wait();
+                    if let Ok(b) = http_bytes(ag, &format!("{cdn}/{f}")) {
+                        if store_art(db, art_dir, req.game_id, ArtSlot::Cover, "cover", &b) {
+                            changed = true;
+                            have_cover = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         // 3. SteamGridDB for what is still missing (requires the user's key)
         if !set.steamgriddb_key.is_empty() && !net_failed {
             let key = set.steamgriddb_key.as_str();
@@ -704,6 +762,22 @@ fn process(
                     }
                 }
             }
+        }
+    }
+    // 4. Nothing found anywhere: use the program's own icon so the game still gets a recognisable tile.
+    if !have_cover && !have(&cover0) && !net_failed {
+        let exe: Option<PathBuf> = db
+            .conn()
+            .prepare("SELECT exe FROM installs WHERE game_id=?1 AND exe IS NOT NULL ORDER BY is_default DESC")
+            .ok()
+            .and_then(|mut st| {
+                st.query_map([req.game_id], |r| r.get::<_, String>(0))
+                    .ok()
+                    .map(|rows| rows.flatten().map(PathBuf::from).find(|p| p.is_file()))
+            })
+            .flatten();
+        if let Some(png) = exe.and_then(|e| crate::exeicon::exe_icon_png(&e)) {
+            changed |= store_art(db, art_dir, req.game_id, ArtSlot::Cover, "icon", &png);
         }
     }
     if !net_failed && set.online {

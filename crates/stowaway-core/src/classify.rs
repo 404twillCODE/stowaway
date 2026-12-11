@@ -54,6 +54,8 @@ const NEG_EXE: &[&str] = &[
     "cleanup",
     "repair",
     "benchmarktool",
+    "_be.exe",
+    "destager",
 ];
 
 /// Names that are only weak negatives: many real games ship a `launcher.exe`.
@@ -119,6 +121,13 @@ const BLOCKED_PATH_PARTS: &[&str] = &[
     "\\corsair",
     "\\steelseries",
     "\\msi afterburner",
+    "\\electronic arts\\ea desktop",
+    "\\steam\\bin\\",
+    "\\appdata\\local\\packages\\",
+    "\\ms-playwright",
+    "\\appdata\\local\\ubisoft\\",
+    "\\binaries\\win64\\",
+    "\\binaries\\wingdk\\",
 ];
 
 /// Game-store clients and similar: they are not games and must never be listed as one.
@@ -253,6 +262,138 @@ pub fn pretty_title(raw: &str) -> String {
     t
 }
 
+/// Folder names that say nothing about the game ("Content", "Build", "Windows-v0.7.2" ...).
+fn generic_folder(name: &str) -> bool {
+    let k: String = name
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '.')
+        .collect();
+    if k.is_empty() {
+        return true;
+    }
+    const EXACT: &[&str] = &[
+        "content",
+        "build",
+        "builds",
+        "playable",
+        "release",
+        "releases",
+        "debug",
+        "windows",
+        "win",
+        "win32",
+        "win64",
+        "wingdk",
+        "x64",
+        "x86",
+        "bin",
+        "bin64",
+        "binaries",
+        "game",
+        "games",
+        "data",
+        "app",
+        "output",
+        "dist",
+        "publish",
+        "packaged",
+        "shipping",
+        "latest",
+        "current",
+        "itchio",
+        "program",
+        "files",
+        "client",
+        "pc",
+        "standalone",
+        "executable",
+        "exe",
+        "play",
+    ];
+    if EXACT.contains(&k.as_str()) {
+        return true;
+    }
+    if k.starts_with("windows") || k.starts_with("win64") || k.starts_with("win32") {
+        return true;
+    }
+    if k.ends_with("windows") || k.ends_with("build") || k.ends_with("builds") {
+        return true;
+    }
+    // pure version strings: "v0.7.2", "1.0"
+    let stripped = k.trim_start_matches('v');
+    !stripped.is_empty() && stripped.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// Removes a trailing version / bit-ness note: "Game V0.3", "Game 1.0.4b (32 bits)".
+fn strip_version(raw: &str) -> String {
+    let mut t = raw.trim().to_string();
+    // trailing "(...)" groups
+    while t.ends_with(')') {
+        match t.rfind('(') {
+            Some(i) => t.truncate(i),
+            None => break,
+        }
+        t = t.trim_end().to_string();
+    }
+    let is_ver = |tok: &str| {
+        let body = tok.trim_start_matches(['v', 'V']);
+        !body.is_empty()
+            && body.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && body.contains('.')
+            && body
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c.is_ascii_alphabetic())
+            && body.chars().filter(|c| c.is_ascii_alphabetic()).count() <= 1
+    };
+    loop {
+        let trimmed = t.trim_end_matches([' ', '-', '_', '.', ',']).to_string();
+        let split_at = trimmed.rfind([' ', '_', '-']);
+        let (head, tok) = match split_at {
+            Some(i) => (trimmed[..i].to_string(), trimmed[i + 1..].to_string()),
+            None => (String::new(), trimmed.clone()),
+        };
+        if !head.trim().is_empty() && is_ver(&tok) {
+            t = head;
+            continue;
+        }
+        // "Sickness1.1.1": a dotted number glued to the name
+        let digits_start = trimmed
+            .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .map(|i| i + trimmed[i..].chars().next().map_or(1, char::len_utf8));
+        if let Some(i) = digits_start {
+            let num = &trimmed[i..];
+            if i > 2 && num.contains('.') && num.chars().next().is_some_and(|c| c.is_ascii_digit())
+            {
+                t = trimmed[..i].to_string();
+                break;
+            }
+        }
+        t = trimmed;
+        break;
+    }
+    t
+}
+
+/// A readable title for the game that lives in `dir`: the folder name, or the nearest parent
+/// folder with a meaningful name when the folder is just "Content", "Builds", "Windows-v0.7" ...
+pub fn title_from_path(dir: &Path, exe_name: &str) -> String {
+    let mut cur: Option<&Path> = Some(dir);
+    for _ in 0..5 {
+        let Some(d) = cur else { break };
+        let Some(name) = d.file_name() else { break };
+        let name = name.to_string_lossy();
+        if !generic_folder(&name) {
+            let t = pretty_title(&strip_version(&name));
+            if t.len() >= 2 {
+                return t;
+            }
+        }
+        cur = d.parent();
+    }
+    pretty_title(exe_name)
+}
+
 fn generic_product(name: &str) -> bool {
     let l = name.to_lowercase();
     l.len() < 2
@@ -301,8 +442,8 @@ fn list(dir: &Path) -> Vec<Entry> {
 /// Examines `dir` (not recursively beyond a few well-known sub-folders).
 /// Returns `None` when there is no candidate executable at all.
 pub fn classify_dir(dir: &Path) -> Option<Verdict> {
-    if is_blocked_path(dir) {
-        return None;
+    if is_blocked_path(dir) || dir.file_name().is_none() {
+        return None; // also rejects drive roots such as `D:\`
     }
     let top = list(dir);
     if top.is_empty() {
@@ -583,14 +724,7 @@ pub fn classify_dir(dir: &Path) -> Option<Verdict> {
     // title: executable ProductName if specific, else the folder name
     let title = match info.product_name.as_deref().filter(|p| !generic_product(p)) {
         Some(p) => p.trim().to_string(),
-        None => {
-            let from_folder = pretty_title(dir.file_name()?.to_string_lossy().as_ref());
-            if from_folder.is_empty() || from_folder.len() < 2 {
-                pretty_title(&exe_entry.name)
-            } else {
-                from_folder
-            }
-        }
+        None => title_from_path(dir, &exe_entry.name),
     };
 
     Some(Verdict {
@@ -611,6 +745,49 @@ mod tests {
             fs::create_dir_all(d).unwrap();
         }
         fs::write(p, vec![0u8; size]).unwrap();
+    }
+
+    #[test]
+    fn titles_skip_generic_folders_and_versions() {
+        let t = |p: &str| title_from_path(Path::new(p), "Game.exe");
+        assert_eq!(t(r"D:\Xbox\Superliminal\Content"), "Superliminal");
+        assert_eq!(
+            t(r"C:\Developer\Personal\Games\Dead Air\Builds\Windows-v0.7.2"),
+            "Dead Air"
+        );
+        assert_eq!(
+            t(r"C:\Developer\Promatica\Games\SurvivalEscapeTrials\Build"),
+            "Survival Escape Trials"
+        );
+        assert_eq!(
+            t(r"C:\Developer\Personal\Games\LastTow\Builds\ReviewWindows"),
+            "Last Tow"
+        );
+        assert_eq!(
+            t(r"D:\Games\Itch.io\Small Mouse, Big House V0.3"),
+            "Small Mouse, Big House"
+        );
+        assert_eq!(
+            t(r"D:\Games\Itch.io\Bottle of Sickness1.1.1"),
+            "Bottle of Sickness"
+        );
+        assert_eq!(
+            t(r"D:\Games\Itch.io\Halloween 2 - Asylum - 1.0.4b (32 bits)"),
+            "Halloween 2 - Asylum"
+        );
+        assert_eq!(t(r"D:\Games\Itch.io\Late Stops"), "Late Stops");
+    }
+
+    #[test]
+    fn junk_locations_are_blocked() {
+        assert!(is_blocked_path(Path::new(
+            r"C:\Users\x\AppData\Local\Ubisoft\r6siege"
+        )));
+        assert!(is_blocked_path(Path::new(
+            r"C:\Program Files (x86)\Steam\bin"
+        )));
+        assert!(is_negative_exe("shootergame_be.exe"));
+        assert!(classify_dir(Path::new("D:\\")).is_none());
     }
 
     #[test]

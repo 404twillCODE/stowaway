@@ -147,7 +147,12 @@ pub struct ScanSummary {
 struct CachedVerdict {
     title: String,
     exe: Option<PathBuf>,
+    /// Classifier revision; verdicts from older rules are recomputed.
+    #[serde(default)]
+    v: u32,
 }
+
+const VERDICT_REV: u32 = 2;
 
 const SKIP_DIR_NAMES: &[&str] = &[
     "$recycle.bin",
@@ -264,14 +269,19 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
                 .db
                 .as_ref()
                 .and_then(|d| d.lock().cache_get(&key).ok().flatten());
-            let verdict: Option<(f32, String, Option<PathBuf>)> = match cached {
-                Some((m, score, payload)) if m == mtime => {
-                    ctx.prog.cache_hits.fetch_add(1, Ordering::Relaxed);
-                    serde_json::from_str::<CachedVerdict>(&payload)
-                        .ok()
-                        .map(|c| (score, c.title, c.exe))
+            let hit = cached.and_then(|(m, score, payload)| {
+                if m != mtime {
+                    return None;
                 }
-                _ => {
+                let c: CachedVerdict = serde_json::from_str(&payload).ok()?;
+                (c.v == VERDICT_REV).then_some((score, c.title, c.exe))
+            });
+            let verdict: Option<(f32, String, Option<PathBuf>)> = match hit {
+                Some(h) => {
+                    ctx.prog.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    Some(h)
+                }
+                None => {
                     let v = classify::classify_dir(&dir);
                     let (score, title, exe) = match &v {
                         Some(v) => (v.score, v.title.clone(), v.exe.clone()),
@@ -281,6 +291,7 @@ fn scan_dir_tree(ctx: &Ctx, start: &Path) {
                         let payload = serde_json::to_string(&CachedVerdict {
                             title: title.clone(),
                             exe: exe.clone(),
+                            v: VERDICT_REV,
                         })
                         .unwrap_or_default();
                         let _ = db.lock().cache_put(&key, mtime, score, &payload);

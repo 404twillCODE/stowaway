@@ -358,6 +358,21 @@ impl Db {
         } else {
             key
         };
+        // A drive scan stumbling on the files of a game a launcher already lists is not a new game.
+        if d.source == "deep-scan" && d.platform == Platform::Standalone {
+            let dup: Option<(i64, i64)> = tx
+                .query_row(
+                    "SELECT g.id, i.id FROM games g JOIN installs i ON i.game_id=g.id
+                     WHERE g.key=?1 AND i.platform NOT IN ('standalone','manual') AND i.status<>'rejected' LIMIT 1",
+                    params![key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((g, i)) = dup {
+                tx.commit()?;
+                return Ok((g, i, false));
+            }
+        }
         let game_id: i64 = match tx
             .query_row("SELECT id FROM games WHERE key=?1", params![key], |r| {
                 r.get(0)
@@ -560,6 +575,193 @@ impl Db {
         Ok(())
     }
     /// Removes the library entry only. Never touches files on disk.
+    /// One-time clean-up of entries made by older, cruder drive-scan rules: junk locations are
+    /// rejected, and generic folder names ("Content", "Builds", "Windows-v0.7") become the
+    /// real game name, merging builds of the same game. Returns how many entries changed.
+    pub fn repair_standalone(&mut self) -> Result<usize> {
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_flags(name TEXT PRIMARY KEY)",
+            [],
+        )?;
+        let done: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM app_flags WHERE name='repair_standalone_v1')",
+            [],
+            |r| r.get(0),
+        )?;
+        if done {
+            return Ok(0);
+        }
+        let rows: Vec<(i64, i64, String, Option<String>, String, String)> = {
+            let mut st = self.conn.prepare(
+                "SELECT i.id, i.game_id, i.install_dir, i.exe, g.title, g.key FROM installs i
+                 JOIN games g ON g.id=i.game_id
+                 WHERE i.platform='standalone' AND i.source IN ('deep-scan','known-folder')
+                   AND i.status<>'rejected' AND i.install_dir IS NOT NULL AND g.user_title IS NULL",
+            )?;
+            let v = st
+                .query_map([], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                })?
+                .flatten()
+                .collect();
+            v
+        };
+        let mut changed = 0;
+        for (install, game, dir, exe, title, _key) in rows {
+            let dir_path = PathBuf::from(&dir);
+            let exe_name = exe
+                .as_deref()
+                .and_then(|e| {
+                    Path::new(e)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                })
+                .unwrap_or_default();
+            let junk = crate::classify::is_blocked_path(&dir_path)
+                || dir_path.file_name().is_none()
+                || crate::classify::is_negative_exe(&exe_name.to_lowercase());
+            if junk {
+                self.conn.execute(
+                    "UPDATE installs SET status='rejected' WHERE id=?1",
+                    params![install],
+                )?;
+                changed += 1;
+                continue;
+            }
+            // only retitle entries whose title was just the (generic) folder name
+            let folder_title = crate::classify::pretty_title(
+                &dir_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            );
+            if normalize_title(&folder_title) != normalize_title(&title) {
+                continue;
+            }
+            let new_title = crate::classify::title_from_path(&dir_path, &exe_name);
+            let new_key = normalize_title(&new_title);
+            if new_key.is_empty() || new_key == normalize_title(&title) {
+                continue;
+            }
+            let target: Option<(i64, bool)> = self
+                .conn
+                .query_row(
+                    "SELECT g.id, EXISTS(SELECT 1 FROM installs i WHERE i.game_id=g.id
+                        AND i.platform NOT IN ('standalone','manual') AND i.status<>'rejected')
+                     FROM games g WHERE g.key=?1",
+                    params![new_key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            match target {
+                Some((_, true)) => {
+                    // the launcher already lists this game: drop the duplicate copy
+                    self.conn.execute(
+                        "UPDATE installs SET status='rejected' WHERE id=?1",
+                        params![install],
+                    )?;
+                }
+                Some((t, false)) => {
+                    self.conn.execute(
+                        "UPDATE installs SET game_id=?1, is_default=0 WHERE id=?2",
+                        params![t, install],
+                    )?;
+                    self.merge_leftovers(game, t)?;
+                }
+                None => {
+                    let only: bool = self.conn.query_row(
+                        "SELECT (SELECT COUNT(*) FROM installs WHERE game_id=?1)=1",
+                        params![game],
+                        |r| r.get(0),
+                    )?;
+                    if only {
+                        self.conn.execute(
+                            "UPDATE games SET key=?1, title=?2 WHERE id=?3",
+                            params![new_key, new_title, game],
+                        )?;
+                    } else {
+                        self.conn.execute(
+                            "INSERT INTO games (key, title, added_at) VALUES (?1, ?2, ?3)",
+                            params![new_key, new_title, now_ts()],
+                        )?;
+                        let t = self.conn.last_insert_rowid();
+                        self.conn.execute(
+                            "UPDATE installs SET game_id=?1, is_default=1 WHERE id=?2",
+                            params![t, install],
+                        )?;
+                        self.merge_leftovers(game, t)?;
+                    }
+                }
+            }
+            changed += 1;
+        }
+        self.conn.execute(
+            "INSERT OR IGNORE INTO app_flags(name) VALUES('repair_standalone_v1')",
+            [],
+        )?;
+        Ok(changed)
+    }
+
+    /// One-time: queue every game that has no cover for another artwork search, now that the
+    /// search tries demos' full games, near title matches and the program's own icon.
+    pub fn recheck_missing_art(&mut self) -> Result<usize> {
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_flags(name TEXT PRIMARY KEY)",
+            [],
+        )?;
+        let done: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM app_flags WHERE name='recheck_art_v1')",
+            [],
+            |r| r.get(0),
+        )?;
+        if done {
+            return Ok(0);
+        }
+        let n = self.conn.execute(
+            "UPDATE games SET meta_checked_at=NULL WHERE cover_path IS NULL OR cover_path=''",
+            [],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO app_flags(name) VALUES('recheck_art_v1')",
+            [],
+        )?;
+        Ok(n)
+    }
+
+    /// After installs moved out of `from`, carry its play history across and remove it if empty.
+    fn merge_leftovers(&mut self, from: i64, to: i64) -> Result<()> {
+        let empty: bool = self.conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM installs WHERE game_id=?1)",
+            params![from],
+            |r| r.get(0),
+        )?;
+        if !empty {
+            return Ok(());
+        }
+        for sql in [
+            "UPDATE OR IGNORE sessions SET game_id=?2 WHERE game_id=?1",
+            "UPDATE OR IGNORE tags SET game_id=?2 WHERE game_id=?1",
+            "UPDATE OR IGNORE collection_games SET game_id=?2 WHERE game_id=?1",
+            "UPDATE OR IGNORE launcher_playtime SET game_id=?2 WHERE game_id=?1",
+            "UPDATE games SET
+                local_playtime_secs = local_playtime_secs + (SELECT local_playtime_secs FROM games WHERE id=?1),
+                last_played = MAX(COALESCE(last_played,0), COALESCE((SELECT last_played FROM games WHERE id=?1),0))
+             WHERE id=?2",
+            "UPDATE games SET last_played=NULL WHERE id=?2 AND last_played=0 AND ?1=?1",
+            "DELETE FROM games WHERE id=?1 AND ?2=?2",
+        ] {
+            self.conn.execute(sql, params![from, to])?;
+        }
+        Ok(())
+    }
+
     pub fn remove_game(&self, game: i64) -> Result<()> {
         // Keep a tombstone key so automatic rescans do not resurrect manually removed entries:
         // we mark every install rejected and hide the game instead of deleting when it is
@@ -1138,6 +1340,63 @@ pub fn drive_root_present(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repair_names_generic_folders_and_rejects_junk() {
+        let mut db = Db::open_memory().unwrap();
+        let mut add = |title: &str, dir: &str, exe: &str| {
+            let mut d = Discovered::new(
+                Platform::Standalone,
+                title,
+                Launch::Exe(PathBuf::from(exe)),
+                "deep-scan",
+            );
+            d.exe = Some(PathBuf::from(exe));
+            d.install_dir = Some(PathBuf::from(dir));
+            d.confidence = 0.9;
+            db.upsert_discovered(&d).unwrap();
+        };
+        add(
+            "Windows-v0 7 1",
+            r"C:\Games\Dead Air\Builds\Windows-v0.7.1",
+            r"C:\Games\Dead Air\Builds\Windows-v0.7.1\Dead Air.exe",
+        );
+        add(
+            "Windows-v0 7 2",
+            r"C:\Games\Dead Air\Builds\Windows-v0.7.2",
+            r"C:\Games\Dead Air\Builds\Windows-v0.7.2\Dead Air.exe",
+        );
+        add(
+            "Steam Drivers Archive",
+            r"C:\Program Files (x86)\Steam\bin",
+            r"C:\Program Files (x86)\Steam\bin\drivers.exe",
+        );
+        add(
+            "Cool Game",
+            r"D:\Games\Cool Game",
+            r"D:\Games\Cool Game\cool.exe",
+        );
+        let changed = db.repair_standalone().unwrap();
+        assert!(changed >= 3, "{changed}");
+        assert_eq!(db.repair_standalone().unwrap(), 0, "runs once");
+        let games = db.load_games().unwrap();
+        let live: Vec<_> = games
+            .iter()
+            .filter(|g| {
+                g.installs
+                    .iter()
+                    .any(|i| i.status != InstallStatus::Rejected)
+            })
+            .collect();
+        let dead = live
+            .iter()
+            .find(|g| g.title == "Dead Air")
+            .expect("Dead Air");
+        assert_eq!(dead.installs.len(), 2);
+        assert!(live.iter().any(|g| g.title == "Cool Game"));
+        assert!(!live.iter().any(|g| g.title.contains("Drivers")));
+        assert!(!live.iter().any(|g| g.title.starts_with("Windows")));
+    }
 
     #[test]
     fn v1_migration_preserves_library_and_existing_imported_hours() {

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-11
+
+### Fixed
+- The drive scan no longer lists folders like "Content", "Build" or "Windows-v0.7.2" as games: it names the game after the real parent folder, drops version suffixes and merges builds of the same game.
+- Launcher helpers and system files (EA Destager, Steam drivers, anti-cheat stubs, browser caches, files at a drive root) are no longer picked up. Games already listed by Steam, Epic or Xbox are not duplicated by the drive scan.
+- Existing entries are tidied once on first start.
+
+### Added
+- Games without portrait art now search harder: demos borrow their full game's cover, near title matches are tried, and as a last resort the game's own icon is used.
+- Landscape art and icons fill the card with a soft backdrop instead of showing a small strip.
+
 ## [0.1.11] - 2026-12-11
 
 ### Changed

@@ -5,6 +5,7 @@ pub mod classify;
 pub mod config;
 pub mod db;
 pub mod detect;
+pub mod exeicon;
 pub mod launch;
 pub mod launcher_cache;
 pub mod logo;
