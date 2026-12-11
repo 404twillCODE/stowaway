@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-11
+
+### Changed
+- Home: the featured game's artwork now spreads across the top of the page and fades into the background; the small time-of-day label is gone.
+- The Search pill drops the Ctrl K hint and centres its label.
+- Library toolbar controls (dropdowns, buttons, chips) share one compact style.
+- Scroll bars are hidden everywhere; the mouse wheel and trackpad still scroll, and the top-right corner is free for the close button.
+
 ## [0.1.10] - 2026-12-11
 
 ### Fixed
