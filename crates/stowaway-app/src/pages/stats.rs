@@ -20,7 +20,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let pal = p();
     let games = app.games.clone();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: 8, bottom: 28 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: 8, bottom: 112 }).show(ui, |ui| {
             page_header(ui, "Statistics", "Playtime Stowaway recorded itself is kept apart from totals imported from launchers.");
             let days = RANGES[app.ui.stats_range.min(3)].1;
             ui.horizontal(|ui| {

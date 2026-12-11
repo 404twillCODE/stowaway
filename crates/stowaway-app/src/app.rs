@@ -951,7 +951,38 @@ impl App {
                 if resp.clicked() {
                     self.actions.push(Action::EnterBigPicture);
                 }
-                x -= 48.0;
+                x -= 44.0;
+                let dr = Rect::from_center_size(pos2(x - 24.0, bar.center().y), vec2(34.0, 34.0));
+                let dresp = ui
+                    .interact(dr, egui::Id::new("disc_btn"), Sense::click())
+                    .on_hover_text("Discovery: scan for games");
+                let dt = theme::anim(ctx, dresp.id.with("h"), dresp.hovered(), 0.12);
+                ui.painter().rect_filled(
+                    dr,
+                    CornerRadius::same(8),
+                    theme::with_alpha(pal.text, (22.0 * dt) as u8),
+                );
+                crate::icons::paint(
+                    ui.painter(),
+                    dr.shrink(8.0),
+                    Icon::Discovery,
+                    theme::mix(pal.dim, pal.text, dt),
+                );
+                if !self.review.is_empty() {
+                    let bc = pos2(dr.right() - 4.0, dr.top() + 6.0);
+                    ui.painter().circle_filled(bc, 7.0, pal.accent);
+                    ui.painter().text(
+                        bc,
+                        Align2::CENTER_CENTER,
+                        self.review.len().min(99).to_string(),
+                        FontId::proportional(9.5),
+                        pal.accent_text,
+                    );
+                }
+                if dresp.clicked() {
+                    self.actions.push(Action::Goto(Page::Discovery));
+                }
+                x -= 44.0;
                 let scanning = self
                     .backend
                     .quick_running
@@ -1981,7 +2012,6 @@ impl App {
         } else {
             self.resize_borders(ctx);
             self.title_bar(ctx);
-            self.dock(ctx);
             let pal = p();
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(pal.bg0))
@@ -2013,6 +2043,9 @@ impl App {
             self.startup_overlay(ctx);
         }
         if !self.bigpicture {
+            if self.ui.setup.is_none() {
+                self.dock(ctx);
+            }
             self.palette(ctx);
         }
         self.dialogs(ctx);

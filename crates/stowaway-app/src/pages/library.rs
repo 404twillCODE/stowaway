@@ -105,12 +105,18 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let cols = (((avail + gap) / (card_w + gap)).floor() as usize).max(1);
             let cw = (avail - gap * (cols as f32 - 1.0)) / cols as f32;
             let row_h = cw * 1.5 + 50.0 + gap;
-            let rows = view.len().div_ceil(cols);
+            let real_rows = view.len().div_ceil(cols);
+            // one extra empty row so the last games can scroll clear of the floating dock
+            let rows = real_rows + 1;
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show_rows(ui, row_h, rows, |ui, range| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
                     for r in range {
+                        if r >= real_rows {
+                            ui.add_space(crate::chrome::DOCK_H);
+                            continue;
+                        }
                         ui.horizontal(|ui| {
                             ui.add_space(pad);
                             ui.spacing_mut().item_spacing.x = gap;
@@ -129,9 +135,13 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let rh = if compact { 34.0 } else { 62.0 } + 4.0;
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show_rows(ui, rh, view.len(), |ui, range| {
+                .show_rows(ui, rh, view.len() + 2, |ui, range| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for i in range {
+                        if i >= view.len() {
+                            ui.add_space(rh - 4.0);
+                            continue;
+                        }
                         ui.horizontal(|ui| {
                             ui.add_space(pad);
                             ui.vertical(|ui| {

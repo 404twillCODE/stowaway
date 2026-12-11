@@ -49,7 +49,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                     left: 28,
                     right: 28,
                     top: 0,
-                    bottom: 28,
+                    bottom: 112,
                 })
                 .show(ui, |ui| {
                     ui.set_max_width(860.0);

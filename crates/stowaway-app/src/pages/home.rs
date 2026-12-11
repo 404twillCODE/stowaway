@@ -76,7 +76,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                     left: 28,
                     right: 28,
                     top: 8,
-                    bottom: 28,
+                    bottom: 112,
                 })
                 .show(ui, |ui| {
                     let (hello, tagline) = greeting();

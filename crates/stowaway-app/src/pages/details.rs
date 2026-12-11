@@ -35,7 +35,7 @@ pub fn ui(app: &mut App, ui: &mut Ui, id: i64) {
                     left: 28,
                     right: 28,
                     top: 8,
-                    bottom: 30,
+                    bottom: 120,
                 })
                 .show(ui, |ui| {
                     if w::ghost_button(ui, "Back", Some(Icon::Back)).clicked() {

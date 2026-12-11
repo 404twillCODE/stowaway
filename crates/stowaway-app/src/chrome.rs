@@ -29,33 +29,27 @@ impl App {
 
     pub fn dock(&mut self, ctx: &egui::Context) {
         let pal = p();
-        egui::TopBottomPanel::bottom("dock")
-            .exact_height(DOCK_H)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(pal.bg0))
+        let items: [(Icon, &str, Option<Page>); 6] = [
+            (Icon::Home, "Home", Some(Page::Home)),
+            (Icon::Library, "Library", Some(Page::Library)),
+            (Icon::Platforms, "Platforms", Some(Page::Platforms)),
+            (Icon::Search, "Search  (Ctrl+K)", None),
+            (Icon::Stats, "Statistics", Some(Page::Stats)),
+            (Icon::Settings, "Settings", Some(Page::Settings)),
+        ];
+        let (bw, gap, padx) = (46.0, 4.0, 7.0);
+        let total_w = bw * items.len() as f32 + gap * (items.len() as f32 - 1.0) + padx * 2.0;
+        let size = vec2(total_w, bw + padx * 2.0);
+        let screen = ctx.screen_rect();
+        let pos = pos2(
+            screen.center().x - size.x / 2.0,
+            screen.bottom() - 22.0 - size.y,
+        );
+        egui::Area::new(egui::Id::new("dock"))
+            .order(egui::Order::Middle)
+            .fixed_pos(pos)
             .show(ctx, |ui| {
-                let items: [(Icon, &str, Option<Page>); 7] = [
-                    (Icon::Home, "Home", Some(Page::Home)),
-                    (Icon::Library, "Library", Some(Page::Library)),
-                    (Icon::Platforms, "Platforms", Some(Page::Platforms)),
-                    (Icon::Discovery, "Discovery", Some(Page::Discovery)),
-                    (Icon::Search, "Search  (Ctrl+K)", None),
-                    (Icon::Stats, "Statistics", Some(Page::Stats)),
-                    (Icon::Settings, "Settings", Some(Page::Settings)),
-                ];
-                let (bw, bh, gap, padx) = (46.0, 46.0, 4.0, 7.0);
-                let search_w = 62.0;
-                let total_w = items
-                    .iter()
-                    .map(|(_, _, pg)| if pg.is_none() { search_w } else { bw })
-                    .sum::<f32>()
-                    + gap * (items.len() as f32 - 1.0)
-                    + padx * 2.0;
-                let area = ui.max_rect();
-                let pill = Rect::from_center_size(
-                    pos2(area.center().x, area.center().y - 2.0),
-                    vec2(total_w, bh + padx * 2.0),
-                );
+                let (pill, _) = ui.allocate_exact_size(size, Sense::hover());
                 let painter = ui.painter();
                 painter.add(
                     egui::epaint::Shadow {
@@ -66,19 +60,17 @@ impl App {
                     }
                     .as_shape(pill, CornerRadius::same(30)),
                 );
-                painter.rect_filled(pill, CornerRadius::same(30), theme::solid(pal.bg2, 226));
+                painter.rect_filled(pill, CornerRadius::same(30), theme::solid(pal.bg2, 235));
                 painter.rect_stroke(
                     pill,
                     CornerRadius::same(30),
                     Stroke::new(1.0, pal.line),
                     StrokeKind::Inside,
                 );
-                let review_n = self.review.len();
                 let mut x = pill.left() + padx;
                 for (icon, label, pg) in items {
-                    let width = if pg.is_none() { search_w } else { bw };
-                    let r = Rect::from_min_size(pos2(x, pill.top() + padx), vec2(width, bh));
-                    x += width + gap;
+                    let r = Rect::from_min_size(pos2(x, pill.top() + padx), vec2(bw, bw));
+                    x += bw + gap;
                     let id = egui::Id::new(("dock", label));
                     let resp = ui.interact(r, id, Sense::click());
                     let hov = theme::anim(ctx, id.with("h"), resp.hovered(), 0.12);
@@ -92,44 +84,19 @@ impl App {
                     let act = theme::anim(ctx, id.with("a"), active, 0.18);
                     let rr = CornerRadius::same(23);
                     let painter = ui.painter();
-                    let col = if pg.is_none() {
-                        painter.rect_filled(r, rr, pal.accent);
-                        painter.rect_filled(
-                            r,
-                            rr,
-                            theme::with_alpha(Color32::WHITE, (34.0 * hov) as u8),
-                        );
-                        pal.accent_text
-                    } else {
-                        painter.rect_filled(
-                            r,
-                            rr,
-                            theme::with_alpha(pal.text, (22.0 * hov * (1.0 - act)) as u8),
-                        );
-                        painter.rect_filled(
-                            r,
-                            rr,
-                            theme::with_alpha(pal.text, (255.0 * act) as u8),
-                        );
-                        theme::mix(theme::mix(pal.dim, pal.text, hov), pal.bg2, act)
-                    };
+                    painter.rect_filled(
+                        r,
+                        rr,
+                        theme::with_alpha(pal.text, (22.0 * hov * (1.0 - act)) as u8),
+                    );
+                    painter.rect_filled(r, rr, theme::with_alpha(pal.text, (255.0 * act) as u8));
+                    let col = theme::mix(theme::mix(pal.dim, pal.text, hov), pal.bg2, act);
                     crate::icons::paint(
                         painter,
                         Rect::from_center_size(r.center(), vec2(20.0, 20.0)),
                         icon,
                         col,
                     );
-                    if pg == Some(Page::Discovery) && review_n > 0 {
-                        let c = pos2(r.right() - 9.0, r.top() + 9.0);
-                        painter.circle_filled(c, 7.0, pal.accent);
-                        painter.text(
-                            c,
-                            Align2::CENTER_CENTER,
-                            review_n.min(99).to_string(),
-                            FontId::proportional(9.5),
-                            pal.accent_text,
-                        );
-                    }
                     if resp.clicked() {
                         match pg {
                             Some(pg) => self.actions.push(Action::Goto(pg)),
@@ -184,7 +151,7 @@ impl App {
                 })
             });
         }
-        hits.into_iter().take(7).map(|(i, _)| i).collect()
+        hits.into_iter().take(6).map(|(i, _)| i).collect()
     }
 
     pub fn palette(&mut self, ctx: &egui::Context) {
@@ -198,13 +165,14 @@ impl App {
             self.ui.pal_sel = hits.len().saturating_sub(1);
         }
         // keys first, so egui's own focus handling never sees them
-        let (esc, down, up, enter, ctrl_enter) = ctx.input_mut(|i| {
+        let (esc, down, up, enter, ctrl_enter, tab) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::Escape),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Tab),
             )
         });
         if esc {
@@ -227,14 +195,14 @@ impl App {
                 ui.painter().rect_filled(
                     r,
                     CornerRadius::ZERO,
-                    Color32::from_black_alpha(if pal.dark { 150 } else { 80 }),
+                    Color32::from_black_alpha(if pal.dark { 120 } else { 70 }),
                 );
                 resp
             })
             .inner;
 
-        let width = 580.0_f32.min(screen.width() - 40.0);
-        let top = (screen.height() * 0.14).max(60.0);
+        let width = 560.0_f32.min(screen.width() - 40.0);
+        let top = 70.0;
         let mut play: Option<i64> = None;
         let mut open: Option<i64> = None;
         let mut inside = Rect::NOTHING;
@@ -264,10 +232,30 @@ impl App {
                             .frame(false)
                             .desired_width(width - 44.0)
                             .margin(vec2(22.0, 18.0));
-                        let resp = ui.add(te);
+                        let out = te.show(ui);
+                        let resp = out.response.clone();
                         if self.ui.pal_focus || !resp.has_focus() {
                             resp.request_focus();
                             self.ui.pal_focus = false;
+                        }
+                        // muted completion of the best match, e.g. "cri" + "mson Citadel 1"
+                        if !q.is_empty() {
+                            if let Some(&gi) = hits.first() {
+                                let title = self.games[gi].display_title();
+                                if title.to_lowercase().starts_with(&q.to_lowercase()) {
+                                    let rest: String =
+                                        title.chars().skip(q.chars().count()).collect();
+                                    let font = FontId::proportional(18.0);
+                                    let gx = out.galley_pos.x + out.galley.size().x;
+                                    ui.painter().text(
+                                        pos2(gx, out.galley_pos.y + out.galley.size().y / 2.0),
+                                        Align2::LEFT_CENTER,
+                                        rest,
+                                        font,
+                                        pal.faint,
+                                    );
+                                }
+                            }
                         }
                         if q != self.ui.pal_q {
                             self.ui.pal_q = q;
@@ -296,8 +284,11 @@ impl App {
                             }
                             let inner = rect.shrink2(vec2(8.0, 1.0));
                             if sel {
-                                ui.painter()
-                                    .rect_filled(inner, CornerRadius::same(10), pal.bg3);
+                                ui.painter().rect_filled(
+                                    inner,
+                                    CornerRadius::same(10),
+                                    Color32::from_rgba_unmultiplied(127, 127, 160, 42),
+                                );
                             }
                             let th = Rect::from_min_size(
                                 pos2(inner.left() + 10.0, inner.top() + 6.0),
@@ -328,44 +319,36 @@ impl App {
                                 FontId::proportional(12.0),
                                 pal.dim,
                             );
-                            // Play chip
+                            // muted "Play" on every row, as in the design
                             let chip = Rect::from_center_size(
-                                pos2(inner.right() - 40.0, inner.center().y),
-                                vec2(60.0, 28.0),
+                                pos2(inner.right() - 38.0, inner.center().y),
+                                vec2(56.0, 28.0),
                             );
                             let cresp = ui.interact(
                                 chip,
                                 egui::Id::new(("pal_play", g.id)),
                                 Sense::click(),
                             );
-                            if sel || cresp.hovered() {
-                                ui.painter().rect_filled(
-                                    chip,
-                                    CornerRadius::same(14),
-                                    if g.is_available() {
-                                        pal.accent
-                                    } else {
-                                        pal.bg3
-                                    },
-                                );
-                                ui.painter().text(
-                                    chip.center(),
-                                    Align2::CENTER_CENTER,
-                                    "Play",
-                                    theme::heading(13.0),
-                                    if g.is_available() {
-                                        pal.accent_text
-                                    } else {
-                                        pal.faint
-                                    },
-                                );
-                            }
+                            ui.painter().text(
+                                pos2(inner.right() - 14.0, inner.center().y),
+                                Align2::RIGHT_CENTER,
+                                "Play",
+                                FontId::proportional(12.0),
+                                if cresp.hovered() { pal.text } else { pal.faint },
+                            );
                             if cresp.clicked() && g.is_available() {
                                 play = Some(g.id);
                             } else if rresp.clicked() {
                                 open = Some(g.id);
                             }
                             if sel && enter {
+                                if g.is_available() {
+                                    play = Some(g.id);
+                                } else {
+                                    open = Some(g.id);
+                                }
+                            }
+                            if sel && tab {
                                 open = Some(g.id);
                             }
                         }
@@ -376,7 +359,7 @@ impl App {
                         ui.painter().text(
                             pos2(foot.left() + 22.0, foot.center().y),
                             Align2::LEFT_CENTER,
-                            "Enter to open     Ctrl+Enter to see all in Library     Esc to close",
+                            "Enter to play      Tab for details      Esc to close",
                             FontId::proportional(11.5),
                             pal.faint,
                         );
