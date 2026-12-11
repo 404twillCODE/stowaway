@@ -185,7 +185,7 @@ fn ghost_word(ui: &Ui, pos: Pos2, text: &str, age: f32, wob: f32) {
     };
     let e = 1.0 - (1.0 - intro) * (1.0 - intro);
     let angle = ((-5.0 * (1.0 - e)) + (-1.0 + 2.0 * wob)).to_radians();
-    let font = theme::heading(132.0);
+    let font = theme::heading(150.0);
     let up = text.to_uppercase();
     let pos = pos + vec2(0.0, -7.0 * wob + (1.0 - e) * 18.0);
     let line = theme::mix(pal.bg0, pal.text, if pal.dark { 0.18 } else { 0.2 });

@@ -95,7 +95,12 @@ impl App {
                     .layout_no_wrap("Launched".into(), theme::heading(16.0), pal.text)
                     .size()
                     .x;
-                let brand_w = 12.0 + 26.0 + 10.0 + tw + 18.0;
+                let compact = screen.width() < 900.0;
+                let brand_w = if compact {
+                    12.0 + 26.0 + 12.0
+                } else {
+                    12.0 + 26.0 + 10.0 + tw + 18.0
+                };
                 let brand =
                     Rect::from_min_size(pos2(screen.left() + 22.0, row_y), vec2(brand_w, ph));
                 pill(ui, brand);
@@ -104,13 +109,15 @@ impl App {
                     vec2(26.0, 26.0),
                 );
                 crate::app::paint_logo(ui.painter(), mark, pal.accent);
-                ui.painter().text(
-                    pos2(mark.right() + 10.0, brand.center().y),
-                    Align2::LEFT_CENTER,
-                    "Launched",
-                    theme::heading(16.0),
-                    pal.text,
-                );
+                if !compact {
+                    ui.painter().text(
+                        pos2(mark.right() + 10.0, brand.center().y),
+                        Align2::LEFT_CENTER,
+                        "Launched",
+                        theme::heading(16.0),
+                        pal.text,
+                    );
+                }
 
                 // ---- tools + window controls (right)
                 let n_btn = if setup { 3.0 } else { 5.0 };
@@ -273,14 +280,16 @@ impl App {
 
                 // ---- tab pill with the search bar in the middle
                 let avail = (left_edge - brand.right() - 48.0).max(220.0);
-                let search_w = if avail > 560.0 {
+                let search_w = if avail > 640.0 {
+                    150.0
+                } else if avail > 560.0 {
                     132.0
                 } else if avail > 440.0 {
                     112.0
                 } else {
                     84.0
                 };
-                let tab_w = ((avail - 16.0 - search_w - 8.0) / 4.0).clamp(40.0, 88.0);
+                let tab_w = ((avail - 16.0 - search_w - 8.0) / 4.0).clamp(40.0, 100.0);
                 let total = tab_w * 4.0 + search_w + 8.0 + 8.0;
                 let mut cx = screen.center().x - total / 2.0;
                 // never run under the tools pill or the scan chip

@@ -54,6 +54,12 @@ pub fn palette_for(s: &stowaway_core::config::Settings) -> Palette {
     let mut pal = palette(s.theme, s.accent, s.glass_clarity);
     if let Some(c) = custom_accent(&s.accent_hex) {
         pal.accent = c;
+        let lum = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
+        pal.accent_text = if lum > 150.0 {
+            Color32::from_rgb(0x0B, 0x0D, 0x13)
+        } else {
+            Color32::WHITE
+        };
         let l = stowaway_core::logo::Rgb {
             r: c.r(),
             g: c.g(),

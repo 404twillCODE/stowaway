@@ -12,7 +12,7 @@ const RANGES: [(&str, i64); 4] = [
     ("7 days", 7),
     ("30 days", 30),
     ("90 days", 90),
-    ("1 year", 365),
+    ("Year", 365),
 ];
 
 pub fn ui(app: &mut App, ui: &mut Ui) {
