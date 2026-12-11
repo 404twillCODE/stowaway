@@ -385,7 +385,7 @@ fn side_cards(app: &mut App, ui: &mut Ui, g: &Game) {
         for source in &g.launcher_playtime {
             ui.horizontal(|ui| {
                 ui.label(w::dim(source.platform.label()));
-                ui.label(egui::RichText::new(human_duration(source.seconds)).strong());
+                ui.label(egui::RichText::new(human_duration(source.seconds)).strong().color(p().text));
             });
         }
         if g.launcher_playtime.len()>1 {

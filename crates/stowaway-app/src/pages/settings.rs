@@ -397,7 +397,11 @@ fn launchers(app: &mut App, ui: &mut Ui) {
                 .filter(|g| g.launcher_playtime.iter().any(|p| p.platform == platform))
                 .count();
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(platform.label()).strong());
+                ui.label(
+                    egui::RichText::new(platform.label())
+                        .strong()
+                        .color(p().text),
+                );
                 ui.label(w::dim(format!("{count} games with imported hours")));
                 if w::ghost_button(ui, "Open launcher / sign in", Some(Icon::Play)).clicked() {
                     app.actions.push(Action::OpenLauncher(platform));
@@ -426,7 +430,11 @@ fn launchers(app: &mut App, ui: &mut Ui) {
     });
     group(ui, "History from other launchers", |ui| {
         ui.label(w::dim("Import recorded totals from any supported launcher using JSON or CSV. Files need platform, title (or external_id), and seconds, minutes or hours. Re-importing updates totals instead of adding them again."));
-        ui.label(egui::RichText::new("platform,title,hours\nepic,Example game,12.5").monospace());
+        ui.label(
+            egui::RichText::new("platform,title,hours\nepic,Example game,12.5")
+                .monospace()
+                .color(p().text),
+        );
         if ui
             .add_enabled_ui(!app.ui.playtime_busy, |ui| {
                 w::ghost_button(ui, "Import playtime file…", Some(Icon::Folder))
