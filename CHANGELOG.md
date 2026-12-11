@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-11
+
+### Changed
+- Scrolling follows the mouse wheel and trackpad directly. The easing that made pages trail behind the wheel is gone, so scrolling responds the instant you move.
+
 ## [0.1.20] - 2026-12-11
 
 ### Fixed

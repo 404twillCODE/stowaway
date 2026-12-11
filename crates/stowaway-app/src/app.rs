@@ -1925,6 +1925,9 @@ const TOAST_SECS: f64 = 4.5;
 
 impl App {
     fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Raw wheel input: egui eases wheel movement over a fraction of a second, which feels like
+        // the page chases the mouse. Hand the scroll areas the exact movement of this frame.
+        ctx.input_mut(|i| i.smooth_scroll_delta = i.raw_scroll_delta);
         // remember where the window is so it reopens in the same place and size
         let z = ctx.zoom_factor();
         ctx.input(|i| {
