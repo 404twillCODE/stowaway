@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-11
+
+### Changed
+- Move platform selection into an All platforms dropdown beside the Library sorting controls and remove the separate platform tabs.
+- Add Platform sorting to keep each default launcher's games together, with A–Z ordering within each platform. Filtering and existing sort options still work independently, and multi-launcher games remain single library entries.
+
 ## [0.1.6] - 2026-12-11
 
 ### Changed

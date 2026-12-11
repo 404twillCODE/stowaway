@@ -47,17 +47,19 @@ pub enum SortKey {
     LastPlayed,
     Installed,
     Added,
+    Platform,
 }
 
 #[allow(dead_code)]
 impl SortKey {
-    pub const ALL: [SortKey; 6] = [
+    pub const ALL: [SortKey; 7] = [
         SortKey::Alpha,
         SortKey::Playtime,
         SortKey::Size,
         SortKey::LastPlayed,
         SortKey::Installed,
         SortKey::Added,
+        SortKey::Platform,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -67,7 +69,110 @@ impl SortKey {
             SortKey::LastPlayed => "Last played",
             SortKey::Installed => "Install date",
             SortKey::Added => "Recently added",
+            SortKey::Platform => "Platform",
         }
+    }
+}
+
+/// Sort only the filtered view; each library entry remains unique.
+fn sort_library_view(games: &[Game], v: &mut [usize], sort: SortKey, descending: bool) {
+    let key_alpha = |g: &Game| {
+        let t = g.display_title().to_lowercase();
+        t.strip_prefix("the ").map(String::from).unwrap_or(t)
+    };
+    match sort {
+        SortKey::Platform => {
+            v.sort_by_cached_key(|&i| (games[i].primary_platform().label(), key_alpha(&games[i])))
+        }
+        SortKey::Alpha => v.sort_by_cached_key(|&i| key_alpha(&games[i])),
+        SortKey::Playtime => v.sort_by_key(|&i| games[i].total_playtime()),
+        SortKey::Size => v.sort_by_key(|&i| games[i].size_bytes()),
+        SortKey::LastPlayed => v.sort_by_key(|&i| games[i].last_played.unwrap_or(0)),
+        SortKey::Installed => {
+            v.sort_by_key(|&i| games[i].installed_at().unwrap_or(games[i].added_at))
+        }
+        SortKey::Added => v.sort_by_key(|&i| games[i].added_at),
+    }
+    let natural_desc = !matches!(sort, SortKey::Alpha | SortKey::Platform);
+    if natural_desc != descending {
+        v.reverse();
+    }
+}
+
+#[cfg(test)]
+mod library_sort_tests {
+    use super::*;
+
+    #[test]
+    fn platform_sort_groups_default_launchers_without_duplicating_games() {
+        let mut db = Db::open_memory().unwrap();
+        for (platform, title) in [
+            (Platform::Steam, "Zulu"),
+            (Platform::Epic, "Cobalt"),
+            (Platform::Steam, "The Alpha"),
+            (Platform::Xbox, "Bravo"),
+            (Platform::Standalone, "Delta"),
+            (Platform::Epic, "The Alpha"),
+        ] {
+            let mut found =
+                Discovered::new(platform, title, Launch::Uri("test://game".into()), "test");
+            found.external_id = Some(title.to_string());
+            db.upsert_discovered(&found).unwrap();
+        }
+        let mut games = db.load_games().unwrap();
+        assert_eq!(games.len(), 5);
+        games
+            .iter_mut()
+            .find(|g| g.title == "Zulu")
+            .unwrap()
+            .user_title = Some("Beta renamed".into());
+        let mut view: Vec<usize> = (0..games.len()).rev().collect();
+        sort_library_view(&games, &mut view, SortKey::Platform, false);
+        let titles: Vec<_> = view.iter().map(|&i| games[i].display_title()).collect();
+        assert_eq!(
+            titles,
+            ["Cobalt", "Delta", "The Alpha", "Beta renamed", "Bravo"]
+        );
+        assert_eq!(games[view[2]].installs.len(), 2);
+        let platforms: Vec<_> = view.iter().map(|&i| games[i].primary_platform()).collect();
+        assert_eq!(
+            platforms,
+            [
+                Platform::Epic,
+                Platform::Standalone,
+                Platform::Steam,
+                Platform::Steam,
+                Platform::Xbox
+            ]
+        );
+    }
+
+    #[test]
+    fn existing_sorts_keep_alphabetical_and_most_played_directions() {
+        let games = vec![
+            Game {
+                title: "Zulu".into(),
+                local_playtime_secs: 100,
+                ..Default::default()
+            },
+            Game {
+                title: "The Alpha".into(),
+                local_playtime_secs: 300,
+                ..Default::default()
+            },
+            Game {
+                title: "Bravo".into(),
+                local_playtime_secs: 200,
+                ..Default::default()
+            },
+        ];
+        let mut view = vec![0, 1, 2];
+        sort_library_view(&games, &mut view, SortKey::Alpha, false);
+        assert_eq!(view, [1, 2, 0]);
+        sort_library_view(&games, &mut view, SortKey::Playtime, false);
+        assert_eq!(view, [1, 2, 0]);
+        sort_library_view(&games, &mut view, SortKey::Playtime, true);
+        assert_eq!(view, [0, 2, 1]);
     }
 }
 
@@ -520,25 +625,7 @@ impl App {
             }
             v.push(i);
         }
-        let games = &self.games;
-        let key_alpha = |g: &Game| {
-            let t = g.display_title().to_lowercase();
-            t.strip_prefix("the ").map(String::from).unwrap_or(t)
-        };
-        match self.sort {
-            SortKey::Alpha => v.sort_by_cached_key(|&i| key_alpha(&games[i])),
-            SortKey::Playtime => v.sort_by_key(|&i| games[i].total_playtime()),
-            SortKey::Size => v.sort_by_key(|&i| games[i].size_bytes()),
-            SortKey::LastPlayed => v.sort_by_key(|&i| games[i].last_played.unwrap_or(0)),
-            SortKey::Installed => {
-                v.sort_by_key(|&i| games[i].installed_at().unwrap_or(games[i].added_at))
-            }
-            SortKey::Added => v.sort_by_key(|&i| games[i].added_at),
-        }
-        let natural_desc = !matches!(self.sort, SortKey::Alpha);
-        if natural_desc != self.sort_desc {
-            v.reverse();
-        }
+        sort_library_view(&self.games, &mut v, self.sort, self.sort_desc);
         self.view = v;
         self.view_dirty = false;
     }
@@ -1979,6 +2066,17 @@ impl App {
             match pg {
                 "home" => self.page = Page::Home,
                 "library" => self.page = Page::Library,
+                "library-platforms" => {
+                    self.page = Page::Library;
+                    self.sort = SortKey::Platform;
+                    self.sort_desc = false;
+                    self.view_dirty = true;
+                }
+                "library-epic" => {
+                    self.page = Page::Library;
+                    self.filters.platform = Some(Platform::Epic);
+                    self.view_dirty = true;
+                }
                 "details" => self.page = Page::Details(first),
                 "platforms" => self.page = Page::Platforms,
                 "discovery" => self.page = Page::Discovery,

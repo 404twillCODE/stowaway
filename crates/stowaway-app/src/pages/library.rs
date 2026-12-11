@@ -20,22 +20,12 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             bottom: 0,
         })
         .show(ui, |ui| {
-            let inline_platforms = ui.available_width() >= 1000.0;
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Library")
                         .font(theme::heading(28.0))
                         .color(pal.text),
                 );
-                if inline_platforms {
-                    ui.add_space(12.0);
-                    let width = (ui.available_width() - 150.0).max(0.0);
-                    ui.allocate_ui_with_layout(
-                        vec2(width, 34.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| platform_switch(app, ui),
-                    );
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if w::accent_button(ui, "Add game", Some(Icon::Plus), true).clicked() {
                         app.dialog = Dialog::AddGame {
@@ -47,10 +37,6 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                 });
             });
             ui.add_space(6.0);
-            if !inline_platforms {
-                platform_switch(app, ui);
-                ui.add_space(6.0);
-            }
             let mut more = ui
                 .ctx()
                 .data(|d| d.get_temp::<bool>(more_id))
@@ -155,9 +141,10 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     }
 }
 
-fn platform_switch(app: &mut App, ui: &mut Ui) {
+/// Select a platform without changing the selected sort order.
+fn platform_dropdown(app: &mut App, ui: &mut Ui) -> bool {
     let pal = p();
-    let mut plats: Vec<Platform> = app
+    let mut platforms: Vec<Platform> = app
         .games
         .iter()
         .flat_map(|g| {
@@ -167,77 +154,33 @@ fn platform_switch(app: &mut App, ui: &mut Ui) {
                 .map(|i| i.platform)
         })
         .collect();
-    plats.sort_by_key(|p| p.label());
-    plats.dedup();
-    if app.filters.platform.is_some_and(|f| !plats.contains(&f)) {
-        // the filtered platform no longer has games: fall back to All
-        app.filters.platform = None;
-        app.view_dirty = true;
-    }
-    let mut items: Vec<(Option<Platform>, String)> = vec![(None, "All".into())];
-    items.extend(plats.into_iter().map(|p| (Some(p), p.label().to_string())));
-    let font = theme::heading(13.0);
-    let widths: Vec<f32> = items
-        .iter()
-        .map(|(_, l)| {
-            ui.painter()
-                .layout_no_wrap(l.clone(), font.clone(), pal.text)
-                .size()
-                .x
-                + 26.0
+    platforms.sort_by_key(|p| p.label());
+    platforms.dedup();
+    let previous = app.filters.platform;
+    let mut selected = previous.filter(|p| platforms.contains(p));
+    egui::ComboBox::from_id_salt("lib_platform")
+        .selected_text(
+            egui::RichText::new(selected.map_or("All platforms", Platform::label)).color(pal.text),
+        )
+        .width(150.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(
+                &mut selected,
+                None,
+                egui::RichText::new("All platforms").color(pal.text),
+            );
+            for platform in platforms {
+                ui.selectable_value(
+                    &mut selected,
+                    Some(platform),
+                    egui::RichText::new(platform.label()).color(pal.text),
+                );
+            }
         })
-        .collect();
-    let max_w = ui.available_width();
-    let raw: f32 = widths.iter().sum::<f32>() + 8.0;
-    let fit = (max_w / raw).min(1.0);
-    let widths: Vec<f32> = widths.iter().map(|w| w * fit).collect();
-    let total = raw * fit;
-    let (outer, _) = ui.allocate_exact_size(vec2(max_w, 34.0), egui::Sense::hover());
-    let mut x = outer.center().x - total.min(max_w) / 2.0;
-    let bar = egui::Rect::from_min_size(egui::pos2(x, outer.top()), vec2(total.min(max_w), 34.0));
-    ui.painter()
-        .rect_filled(bar, egui::CornerRadius::same(17), theme::wash(0.071));
-    x += 4.0;
-    let cur = items
-        .iter()
-        .position(|(p, _)| *p == app.filters.platform)
-        .unwrap_or(0);
-    let tx: f32 = x + widths[..cur].iter().sum::<f32>();
-    let ix = theme::anim_to(ui.ctx(), egui::Id::new("lib_seg_x"), tx, 0.3);
-    let iw = theme::anim_to(ui.ctx(), egui::Id::new("lib_seg_w"), widths[cur], 0.3);
-    ui.painter().rect_filled(
-        egui::Rect::from_min_size(egui::pos2(ix, outer.top() + 4.0), vec2(iw, 26.0)),
-        egui::CornerRadius::same(13),
-        pal.text,
-    );
-    let mut dirty = false;
-    for (i, ((pl, label), wd)) in items.iter().zip(&widths).enumerate() {
-        let r = egui::Rect::from_min_size(egui::pos2(x, outer.top() + 4.0), vec2(*wd, 26.0));
-        let resp = ui.interact(r, egui::Id::new(("seg", i)), egui::Sense::click());
-        let on = i == cur;
-        ui.painter().text(
-            r.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            if on {
-                pal.bg0
-            } else if resp.hovered() {
-                pal.text
-            } else {
-                pal.dim
-            },
-        );
-        if resp.clicked() && !on {
-            app.filters.platform = *pl;
-            dirty = true;
-        }
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        x += wd;
-    }
-    if dirty {
-        app.view_dirty = true;
-    }
+        .response
+        .on_hover_text("Show games installed through one platform, or show all platforms.");
+    app.filters.platform = selected;
+    selected != previous
 }
 
 fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
@@ -250,13 +193,20 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
             (SortKey::Playtime, "Most played"),
             (SortKey::Alpha, "A to Z"),
             (SortKey::Added, "Recently added"),
+            (SortKey::Platform, "Platform"),
         ] {
-            if w::chip(ui, l, app.sort == k).clicked() && app.sort != k {
+            let response = w::chip(ui, l, app.sort == k);
+            let response = if k == SortKey::Platform {
+                response.on_hover_text("Keep games together by their default platform, then sort A–Z within each platform.")
+            } else { response };
+            if response.clicked() && app.sort != k {
                 app.sort = k;
                 app.sort_desc = false;
                 dirty = true;
             }
         }
+        ui.add_space(8.0);
+        dirty |= platform_dropdown(app, ui);
         ui.add_space(8.0);
         ui.label(w::dim("Card size"));
         let mut cs = app.settings.read().card_size;
