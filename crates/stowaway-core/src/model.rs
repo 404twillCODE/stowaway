@@ -155,6 +155,10 @@ pub struct Discovered {
     pub developer: Option<String>,
     /// Default launch arguments (e.g. an emulator's ROM argument).
     pub args: String,
+    /// Tags to attach to the game (e.g. the console a ROM belongs to).
+    pub tags: Vec<String>,
+    /// Local cover art found next to the game (e.g. a frontend's media folder).
+    pub cover: Option<PathBuf>,
 }
 
 impl Discovered {
@@ -180,6 +184,8 @@ impl Discovered {
             steam_appid: None,
             developer: None,
             args: String::new(),
+            tags: Vec::new(),
+            cover: None,
         }
     }
 }

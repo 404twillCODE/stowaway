@@ -9,10 +9,13 @@ pub mod epic;
 pub mod gog;
 pub mod itch;
 pub mod registry;
+pub mod retrobat;
 pub mod riot;
 pub mod rockstar;
+pub mod roms;
 pub mod shortcuts;
 pub mod steam;
+pub mod systems;
 pub mod ubisoft;
 pub mod xbox;
 
@@ -205,6 +208,11 @@ pub fn quick_scan(opts: &DetectOptions, progress: &(dyn Fn(&str) + Sync)) -> Vec
             "Emulator libraries",
             Platform::Emulator,
             emulator::detect(&opts.emulators)
+        );
+        job!(
+            "ROM libraries (RetroBat & emulators)",
+            Platform::Emulator,
+            roms::detect(&drives, &opts.extra_roots)
         );
         job!(
             "Installed programs",

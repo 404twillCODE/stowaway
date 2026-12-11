@@ -116,6 +116,23 @@ fn opt_path(s: Option<String>) -> Option<PathBuf> {
     s.filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
+/// Tags and local cover art that a detector supplied alongside a discovery.
+fn apply_extras(tx: &rusqlite::Transaction, game_id: i64, d: &Discovered) -> Result<()> {
+    for t in d.tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        tx.execute(
+            "INSERT OR IGNORE INTO tags(game_id, tag) VALUES (?1, ?2)",
+            params![game_id, t],
+        )?;
+    }
+    if let Some(c) = &d.cover {
+        tx.execute(
+            "UPDATE games SET user_cover=?1 WHERE id=?2 AND (user_cover IS NULL OR user_cover='')",
+            params![p2s(c), game_id],
+        )?;
+    }
+    Ok(())
+}
+
 impl Db {
     /// Opens (creating/migrating) the database. If the file is corrupt it is
     /// moved aside to `<name>.corrupt-<ts>` and a fresh database is created.
@@ -347,6 +364,7 @@ impl Db {
                     params![lp, game_id],
                 )?;
             }
+            apply_extras(&tx, game_id, d)?;
             tx.commit()?;
             return Ok((game_id, install_id, false));
         }
@@ -428,6 +446,7 @@ impl Db {
             ],
         )?;
         let install_id = tx.last_insert_rowid();
+        apply_extras(&tx, game_id, d)?;
         tx.commit()?;
         Ok((game_id, install_id, true))
     }
@@ -1431,6 +1450,19 @@ mod tests {
         d.external_id = ext.map(String::from);
         d.install_dir = dir.map(PathBuf::from);
         d
+    }
+
+    #[test]
+    fn discovery_tags_and_cover_are_stored() {
+        let mut db = Db::open_memory().unwrap();
+        let mut d = disc(Platform::Emulator, "Rom", Some("r1"), None);
+        d.tags = vec!["SNES".into()];
+        d.cover = Some(PathBuf::from("C:\\art\\rom.png"));
+        db.upsert_discovered(&d).unwrap();
+        db.upsert_discovered(&d).unwrap();
+        let g = &db.load_games().unwrap()[0];
+        assert_eq!(g.tags, vec!["SNES".to_string()]);
+        assert_eq!(g.cover().unwrap(), &PathBuf::from("C:\\art\\rom.png"));
     }
 
     #[test]

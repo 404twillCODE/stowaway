@@ -4,7 +4,7 @@ use crate::config::EmulatorConfig;
 use crate::model::*;
 use std::path::{Path, PathBuf};
 
-fn clean_rom_title(stem: &str) -> String {
+pub(crate) fn clean_rom_title(stem: &str) -> String {
     // drop "(USA)", "[!]" style tags
     let mut out = String::new();
     let mut depth = 0i32;
@@ -19,10 +19,19 @@ fn clean_rom_title(stem: &str) -> String {
     let t = out.replace('_', " ");
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() {
-        stem.to_string()
-    } else {
-        t
+        return stem.to_string();
     }
+    // "Legend of Zelda, The - Link" -> "The Legend of Zelda - Link"
+    for art in ["The", "A", "An"] {
+        let tag = format!(", {art}");
+        if let Some(i) = t.find(&tag) {
+            let rest = &t[i + tag.len()..];
+            if rest.is_empty() || rest.starts_with(" - ") || rest.starts_with(": ") {
+                return format!("{art} {}{rest}", &t[..i]);
+            }
+        }
+    }
+    t
 }
 
 pub fn detect(configs: &[EmulatorConfig]) -> Vec<Discovered> {
@@ -100,6 +109,10 @@ mod tests {
     fn titles_strip_tags() {
         assert_eq!(clean_rom_title("Super_Game (USA) [!]"), "Super Game");
         assert_eq!(clean_rom_title("(x)"), "(x)");
+        assert_eq!(
+            clean_rom_title("Legend of Zelda, The - Link"),
+            "The Legend of Zelda - Link"
+        );
     }
     #[test]
     fn finds_roms() {
