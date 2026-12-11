@@ -28,7 +28,7 @@ pub fn finish(app: &mut App, ctx: &egui::Context, scan_now: bool) {
         s.first_run_done = true;
         s.save(&app.db);
     }
-    if scan_now {
+    if scan_now && app.settings.read().auto_scan_on_start {
         app.backend.quick_scan(true);
     }
     app.goto(Page::Home, ctx);
@@ -151,16 +151,20 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     );
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_width(width);
-        ui.vertical_centered(|ui| {
-            let (lr, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
-            paint_logo(ui.painter(), lr, pal.accent);
-            ui.add_space(10.0);
-        });
-        if step == 0 {
-            choose_look(app, ui, &ctx);
-        } else {
-            find_games(app, ui, &ctx, now);
-        }
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    let (lr, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                    paint_logo(ui.painter(), lr, pal.accent);
+                    ui.add_space(10.0);
+                });
+                if step == 0 {
+                    choose_look(app, ui, &ctx);
+                } else {
+                    find_games(app, ui, &ctx, now);
+                }
+            });
     });
 }
 
@@ -249,6 +253,12 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
         .quick_running
         .load(std::sync::atomic::Ordering::Relaxed);
     let launchers_done = quick_started && !quick_running && now - t0 > 1.2;
+    if !deep_started && app.deep_running() {
+        // a scan from Discovery is already walking the drives: adopt it rather than start another
+        if let Some(s) = app.ui.setup.as_mut() {
+            s.deep_started = true;
+        }
+    }
     if launchers_done && !deep_started && !app.deep_running() {
         let roots: Vec<PathBuf> = app
             .drives
@@ -275,7 +285,9 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
             "Finding your games"
         };
         ui.label(egui::RichText::new(title).font(theme::heading(32.0)));
-        ui.label(w::dim(if launchers_done {
+        ui.label(w::dim(if launchers_done && !deep {
+            "Everything has been checked. Your library is ready."
+        } else if launchers_done {
             "Launchers are checked. Stowaway is now walking your drives for anything else."
         } else {
             "Checking Steam, Epic, GOG, Xbox, Ubisoft and the rest."

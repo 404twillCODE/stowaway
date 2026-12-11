@@ -70,7 +70,14 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                         {
                             app.actions.push(Action::ApplyStartup);
                         }
-                        app.actions.push(Action::SaveSettings);
+                        let mut probe = before.clone();
+                        probe.glass_clarity = after.glass_clarity;
+                        if serde_json::to_string(&probe).ok() == serde_json::to_string(&after).ok()
+                        {
+                            app.actions.push(Action::SaveLook);
+                        } else {
+                            app.actions.push(Action::SaveSettings);
+                        }
                     }
                     let _ = pal;
                 });

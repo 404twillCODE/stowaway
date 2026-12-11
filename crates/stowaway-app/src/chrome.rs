@@ -15,7 +15,10 @@ pub const DOCK_H: f32 = 84.0;
 
 impl App {
     pub fn open_palette(&mut self) {
-        if self.ui.setup.is_some() {
+        if self.ui.setup.is_some()
+            || self.bigpicture
+            || !matches!(self.dialog, crate::app::Dialog::None)
+        {
             return;
         }
         self.ui.pal_open = true;

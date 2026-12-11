@@ -137,6 +137,8 @@ pub enum Action {
     RejectInstall(i64),
     QuickScan,
     DeepScan(Vec<PathBuf>),
+    /// Save + restyle only (no watcher restart): used while dragging a slider.
+    SaveLook,
     AddExclusion(PathBuf),
     RemoveExclusion(PathBuf),
     AddScanRoot(PathBuf),
@@ -741,7 +743,7 @@ impl App {
         if self.bigpicture {
             return;
         }
-        if self.ui.pal_open {
+        if self.ui.pal_open || !matches!(self.dialog, Dialog::None) {
             return;
         }
         if ctrl && (pressed(Key::K) || pressed(Key::F)) {
@@ -1633,6 +1635,16 @@ impl App {
                     Err(e) => self.toast(format!("Could not add the game: {e}"), ToastKind::Error),
                 }
             }
+            Action::SaveLook => {
+                let s = self.settings.read().clone();
+                s.save(&self.db);
+                theme::apply(
+                    ctx,
+                    theme::palette(s.theme, s.accent, s.glass_clarity),
+                    s.reduce_motion,
+                    s.ui_scale,
+                );
+            }
             Action::SaveSettings => {
                 let s = self.settings.read().clone();
                 s.save(&self.db);
@@ -1745,6 +1757,7 @@ impl App {
                 }
             }
             Action::EnterBigPicture => {
+                self.ui.pal_open = false;
                 self.bigpicture = true;
                 self.ui.bp_index = 0;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
@@ -1837,7 +1850,10 @@ impl App {
         };
         match ok {
             Ok(()) => {
-                *self.settings.write() = Settings::load(&self.db);
+                let mut restored = Settings::load(&self.db);
+                // a backup from before the setup page existed must not bring the wizard back
+                restored.setup_done = true;
+                *self.settings.write() = restored;
                 self.art.clear();
                 self.reload();
                 self.toast("Library restored from backup.", ToastKind::Success);
@@ -1996,7 +2012,9 @@ impl App {
             // startup overlay: a short fade from the brand screen
             self.startup_overlay(ctx);
         }
-        self.palette(ctx);
+        if !self.bigpicture {
+            self.palette(ctx);
+        }
         self.dialogs(ctx);
         self.toasts_ui(ctx);
         self.run_actions(ctx);
