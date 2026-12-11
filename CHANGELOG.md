@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-11
+
+### Changed
+- The frame rate cap now follows the fastest monitor you have connected (for example 240 Hz) instead of a fixed 60, so scrolling and animations are as smooth as your best screen. Idle is still event-driven and costs next to nothing.
+
 ## [0.1.16] - 2026-12-11
 
 ### Changed

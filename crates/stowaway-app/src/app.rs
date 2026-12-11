@@ -2400,14 +2400,14 @@ impl App {
     }
 }
 
-/// Caps the frame rate at the display's refresh rate. Swap-interval vsync is not honoured on some
+/// Caps the frame rate at the fastest connected monitor's refresh rate. Swap-interval vsync is not honoured on some
 /// drivers/compositors, and without this an animation or scroll redraws hundreds of times a second.
 fn pace_frames() {
     use std::sync::{Mutex, OnceLock};
     static MIN: OnceLock<std::time::Duration> = OnceLock::new();
     static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     let min = *MIN.get_or_init(|| {
-        let hz = crate::win::refresh_rate_hz().clamp(30, 60);
+        let hz = crate::win::refresh_rate_hz().clamp(30, 360);
         std::time::Duration::from_micros(1_000_000 / u64::from(hz))
     });
     let mut last = LAST.lock().unwrap();

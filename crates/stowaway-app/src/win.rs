@@ -33,20 +33,42 @@ pub fn show_window() {
     }
 }
 
-/// Refresh rate of the primary display in Hz (60 when it cannot be read).
+/// The highest refresh rate among all connected monitors, in Hz (60 when none can be read).
 pub fn refresh_rate_hz() -> u32 {
+    use windows_sys::Win32::Foundation::{LPARAM, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS,
+        EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, DEVMODEW,
+        ENUM_CURRENT_SETTINGS, HDC, HMONITOR, MONITORINFOEXW,
     };
-    // SAFETY: DEVMODEW is plain data; dmSize is set as the API requires.
-    unsafe {
-        let mut dm: DEVMODEW = std::mem::zeroed();
-        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-        if EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) != 0
-            && dm.dmDisplayFrequency > 1
-        {
-            return dm.dmDisplayFrequency;
+    unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, best: LPARAM) -> i32 {
+        // SAFETY: `best` points at the u32 owned by the caller for the duration of the call.
+        unsafe {
+            let mut mi: MONITORINFOEXW = std::mem::zeroed();
+            mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+            if GetMonitorInfoW(m, &mut mi as *mut _ as *mut _) != 0 {
+                let mut dm: DEVMODEW = std::mem::zeroed();
+                dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+                if EnumDisplaySettingsW(mi.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 {
+                    let best = &mut *(best as *mut u32);
+                    *best = (*best).max(dm.dmDisplayFrequency);
+                }
+            }
         }
+        1
     }
-    60
+    let mut best = 0u32;
+    // SAFETY: the callback only runs during this call.
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(each),
+            &mut best as *mut u32 as LPARAM,
+        );
+    }
+    if best > 1 {
+        best
+    } else {
+        60
+    }
 }
