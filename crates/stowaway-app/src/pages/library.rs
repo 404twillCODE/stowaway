@@ -89,11 +89,8 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         ViewMode::Grid => {
             let gap = 20.0;
             let avail = ui.available_width() - pad * 2.0;
-            let cols = if avail > 1000.0 {
-                6
-            } else {
-                (((avail + gap) / (150.0 + gap)).floor() as usize).max(2)
-            };
+            let target = 150.0 * app.settings.read().card_size.clamp(0.7, 1.5);
+            let cols = (((avail + gap) / (target + gap)).floor() as usize).max(2);
             let cw = (avail - gap * (cols as f32 - 1.0)) / cols as f32;
             let row_h = cw * 1.5 + 50.0 + gap + 10.0;
             let real_rows = view.len().div_ceil(cols);
@@ -247,6 +244,19 @@ fn sort_row(app: &mut App, ui: &mut Ui, more: &mut bool) {
                 app.sort_desc = false;
                 dirty = true;
             }
+        }
+        ui.add_space(8.0);
+        ui.label(w::dim("Card size"));
+        let mut cs = app.settings.read().card_size;
+        let r = ui.add_sized(
+            [110.0, 20.0],
+            egui::Slider::new(&mut cs, 0.7..=1.5).show_value(false),
+        );
+        if r.changed() {
+            app.settings.write().card_size = cs;
+        }
+        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+            app.actions.push(Action::SaveSettings);
         }
         ui.add_space(8.0);
         if w::chip(ui, if *more { "Less" } else { "More" }, *more).clicked() {
