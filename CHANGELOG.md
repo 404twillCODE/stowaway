@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-11
+
+### Added
+- Remember the window position, size and maximised state between launches.
+- Library card size slider; the grid now fits as many cards as the window allows.
+- Full colour picker for a custom accent colour, and a shared look for text boxes in Settings.
+
+### Changed
+- Closing is possible by flicking the mouse into the top-right corner when maximised or full screen.
+- Pages open at the top instead of inheriting the previous page's scroll; dragging with the mouse no longer scrolls.
+- The scan screen keeps a fixed layout however long the folder path is.
+- The search box text is centred in a fixed-height row.
+- Lower idle CPU and memory: calmer idle animation, smaller cover textures and one library reload per frame.
+- Escape now closes dialogs, shortcuts are ignored during first-run setup, and the Add game dialog only closes on an outside click when nothing was typed.
+
+### Fixed
+- Saving launch options no longer shows the old values afterwards.
+
+### Removed
+- Discord Rich Presence.
+
+## [0.1.7] - 2026-12-11
+
+### Changed
+- Move platform selection into an All platforms dropdown beside the Library sorting controls and remove the separate platform tabs.
+- Add Platform sorting to keep each default launcher's games together, with A–Z ordering within each platform. Filtering and existing sort options still work independently, and multi-launcher games remain single library entries.
+
 ## [0.1.6] - 2026-12-11
 
 ### Changed
