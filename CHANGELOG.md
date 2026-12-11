@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-11
+
+### Changed
+- Updates are automatic: Launched checks on startup, downloads a newer version in the background, verifies it, and installs it quietly when you close the app. The next time you open it, it is the new version. "Restart and install" in Settings still installs straight away.
+- Notifications are smaller and cleaner, and now appear at the top left under the logo. They fade after a few seconds.
+- Quick scans no longer show a notification.
+
 ## [0.1.18] - 2026-12-11
 
 ### Changed

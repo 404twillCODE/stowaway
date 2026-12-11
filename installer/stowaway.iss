@@ -1,6 +1,6 @@
-; Inno Setup script. Build: ISCC /DAppVersion=0.1.18 installer\stowaway.iss
+; Inno Setup script. Build: ISCC /DAppVersion=0.1.19 installer\stowaway.iss
 #ifndef AppVersion
-  #define AppVersion "0.1.18"
+  #define AppVersion "0.1.19"
 #endif
 
 [Setup]

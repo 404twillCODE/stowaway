@@ -366,6 +366,8 @@ pub struct UiState {
     pub update_progress: Option<(u64, u64)>,
     pub update_release: Option<crate::updater::Release>,
     pub update_ready: Option<crate::updater::StagedUpdate>,
+    /// The updater helper is already running (Restart and install was used).
+    pub update_launched: bool,
     pub playtime_busy: bool,
     pub playtime_message: Option<String>,
     pub key_visible: bool,
@@ -748,19 +750,8 @@ impl App {
                     ctx.request_repaint();
                 }
                 Msg::ScanStep(s) => self.scan_step = s,
-                Msg::QuickDone { found, new_games } => {
-                    let text = if new_games > 0 {
-                        format!(
-                            "Quick scan finished: {new_games} new game{} added ({found} checked).",
-                            if new_games == 1 { "" } else { "s" }
-                        )
-                    } else {
-                        format!("Quick scan finished: nothing new ({found} games checked).")
-                    };
-                    if self.ui.setup.is_none() {
-                        self.toast(text, ToastKind::Success);
-                    }
-                }
+                // a quick scan is routine: no notification, the library just updates
+                Msg::QuickDone => {}
                 Msg::DeepDone {
                     dirs,
                     found,
@@ -848,12 +839,13 @@ impl App {
                     self.ui.update_checking = false;
                     self.ui.update_msg = Some(match r {
                         Ok(Some(release)) => {
-                            let message = format!("Launched {} is available.", release.version);
+                            // download in the background; it installs when Launched closes
+                            let message = format!("Launched {} is downloading…", release.version);
+                            if !self.ui.update_downloading && self.ui.update_ready.is_none() {
+                                self.ui.update_downloading = true;
+                                self.backend.download_update(release.clone());
+                            }
                             self.ui.update_release = Some(release);
-                            self.toast(
-                                format!("{message} Open Settings → General to update."),
-                                ToastKind::Info,
-                            );
                             message
                         }
                         Ok(None) => {
@@ -873,11 +865,7 @@ impl App {
                         Ok(staged) => {
                             self.ui.update_ready = Some(staged);
                             self.ui.update_msg = Some(
-                                "Update verified and ready. Restart Launched to install it.".into(),
-                            );
-                            self.toast(
-                                "Update ready. Open Settings to restart and install.",
-                                ToastKind::Success,
+                                "Update downloaded and verified. It installs when you close Launched.".into(),
                             );
                         }
                         Err(e) => self.ui.update_msg = Some(format!("Update download failed: {e}")),
@@ -1024,29 +1012,27 @@ impl App {
                 t.born = now;
             }
         }
-        self.toasts.retain(|t| now - t.born < 6.0);
+        self.toasts.retain(|t| now - t.born < TOAST_SECS);
         if self.toasts.is_empty() {
             return;
         }
         let pal = p();
-        let screen = ctx.screen_rect();
-        let mut y = screen.bottom() - 18.0;
-        for (i, t) in self.toasts.iter().enumerate().rev() {
+        // top-left, just under the logo pill, newest at the bottom of the stack
+        let left = 22.0;
+        let mut y = 74.0;
+        let mut animating = false;
+        for (i, t) in self.toasts.iter().enumerate() {
             let age = (now - t.born) as f32;
-            let a = (age / 0.2)
+            let a = (age / 0.18)
                 .min(1.0)
-                .min(((6.0 - age) / 0.4).clamp(0.0, 1.0));
-            let font = FontId::proportional(13.5);
-            let galley = ctx.fonts(|f| f.layout(t.text.clone(), font.clone(), pal.text, 420.0));
-            let size = galley.size() + vec2(48.0, 24.0);
-            let rect = Rect::from_min_size(
-                pos2(
-                    screen.right() - size.x - 20.0 + (1.0 - a) * 30.0,
-                    y - size.y,
-                ),
-                size,
-            );
-            y -= size.y + 10.0;
+                .min(((TOAST_SECS as f32 - age) / 0.3).clamp(0.0, 1.0));
+            animating |= age < 0.2 || age > TOAST_SECS as f32 - 0.35;
+            let ease = 1.0 - (1.0 - (age / 0.18).min(1.0)).powi(3);
+            let font = FontId::proportional(13.0);
+            let galley = ctx.fonts(|f| f.layout(t.text.clone(), font.clone(), pal.text, 300.0));
+            let size = vec2(galley.size().x + 44.0, galley.size().y + 20.0);
+            let rect = Rect::from_min_size(pos2(left - (1.0 - ease) * 16.0, y), size);
+            y += size.y + 8.0;
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Tooltip,
                 egui::Id::new(("toast", i)),
@@ -1056,43 +1042,30 @@ impl App {
                 ToastKind::Success => pal.ok,
                 ToastKind::Error => pal.danger,
             };
-            painter.add(
-                egui::epaint::Shadow {
-                    offset: [0, 6],
-                    blur: 18,
-                    spread: 0,
-                    color: Color32::from_black_alpha((90.0 * a) as u8),
-                }
-                .as_shape(rect, CornerRadius::same(10)),
-            );
-            painter.rect_filled(
-                rect,
-                CornerRadius::same(10),
-                theme::with_alpha(pal.bg3, (250.0 * a) as u8),
-            );
+            let r = CornerRadius::same(12);
+            painter.rect_filled(rect, r, theme::with_alpha(pal.bg2, (244.0 * a) as u8));
             painter.rect_stroke(
                 rect,
-                CornerRadius::same(10),
-                Stroke::new(1.0, theme::with_alpha(pal.line, (255.0 * a) as u8)),
+                r,
+                Stroke::new(1.0, theme::with_alpha(pal.line, (200.0 * a) as u8)),
                 StrokeKind::Inside,
             );
-            painter.rect_filled(
-                Rect::from_min_size(rect.min, vec2(4.0, rect.height())),
-                CornerRadius {
-                    nw: 10,
-                    sw: 10,
-                    ne: 0,
-                    se: 0,
-                },
+            painter.circle_filled(
+                pos2(rect.left() + 15.0, rect.center().y),
+                3.5,
                 theme::with_alpha(c, (255.0 * a) as u8),
             );
             painter.galley(
-                rect.min + vec2(24.0, 12.0),
+                pos2(rect.left() + 28.0, rect.top() + 10.0),
                 galley,
                 theme::with_alpha(pal.text, (255.0 * a) as u8),
             );
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        if animating {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1737,8 +1710,9 @@ impl App {
                 {
                     self.toast("Close running games and finish or cancel scans before restarting to update.", ToastKind::Info);
                 } else if let Some(staged) = &self.ui.update_ready {
-                    match crate::updater::start(staged) {
+                    match crate::updater::start(staged, true) {
                         Ok(()) => {
+                            self.ui.update_launched = true;
                             self.quitting = true;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
@@ -1906,6 +1880,12 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // a downloaded update installs quietly as Launched closes; the next start is the new version
+        if !self.ui.update_launched {
+            if let Some(staged) = &self.ui.update_ready {
+                let _ = crate::updater::start(staged, false);
+            }
+        }
         self.backend
             .tracker
             .send(stowaway_core::process::Command::Shutdown);
@@ -1923,6 +1903,8 @@ impl eframe::App for App {
         s.save(&self.db);
     }
 }
+
+const TOAST_SECS: f64 = 4.5;
 
 impl App {
     fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -2330,6 +2312,12 @@ impl App {
                     self.ui.settings_tab = 3;
                 }
                 "bigpicture" => self.bigpicture = true,
+                "toast" => {
+                    self.page = Page::Library;
+                    self.toast("Played Dead Air for 1h 12m.", ToastKind::Info);
+                    self.toast("Library restored from backup.", ToastKind::Success);
+                    self.toast("Could not read the file: access denied.", ToastKind::Error);
+                }
                 "setup" => self.ui.setup = Some(crate::pages::setup::Setup::default()),
                 "setup2" => {
                     self.ui.setup = Some(crate::pages::setup::Setup {

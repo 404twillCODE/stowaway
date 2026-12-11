@@ -52,8 +52,14 @@ fn main() -> eframe::Result {
         let result = early_args
             .get(2)
             .ok_or_else(|| "Missing update plan".to_string())
-            .and_then(|p| updater::apply_update(std::path::Path::new(p)));
-        if let Err(e) = result {
+            .and_then(|p| {
+                updater::apply_update(
+                    std::path::Path::new(p),
+                    !early_args.iter().any(|a| a == "--no-restart"),
+                )
+            });
+        // a quiet install on close has nobody to show a dialog to
+        if let (Err(e), false) = (result, early_args.iter().any(|a| a == "--no-restart")) {
             rfd::MessageDialog::new()
                 .set_title("Launched update")
                 .set_description(e)

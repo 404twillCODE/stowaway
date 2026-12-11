@@ -56,10 +56,7 @@ pub enum Msg {
     /// The database changed (scan results, art, sessions…): reload the library.
     Reload,
     ScanStep(String),
-    QuickDone {
-        found: usize,
-        new_games: usize,
-    },
+    QuickDone,
     DeepDone {
         dirs: u64,
         found: u64,
@@ -252,9 +249,9 @@ impl Backend {
                     Ok((n, new_games))
                 })();
                 match result {
-                    Ok((found, new_games)) => {
+                    Ok(_) => {
                         repaint_tx(&ctx, &tx, Msg::Reload);
-                        repaint_tx(&ctx, &tx, Msg::QuickDone { found, new_games });
+                        repaint_tx(&ctx, &tx, Msg::QuickDone);
                         let _ = silent;
                     }
                     Err(e) => repaint_tx(

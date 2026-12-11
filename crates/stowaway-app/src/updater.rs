@@ -232,11 +232,14 @@ pub fn download(
     result
 }
 
-pub fn start(staged: &StagedUpdate) -> Result<(), String> {
-    Command::new(&staged.helper)
-        .arg("--apply-update")
-        .arg(&staged.plan)
-        .stdin(Stdio::null())
+/// `restart`: reopen Launched once the new version is in place. Installing on close leaves it closed.
+pub fn start(staged: &StagedUpdate, restart: bool) -> Result<(), String> {
+    let mut cmd = Command::new(&staged.helper);
+    cmd.arg("--apply-update").arg(&staged.plan);
+    if !restart {
+        cmd.arg("--no-restart");
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -323,7 +326,7 @@ fn replace_with(
     Ok(backup)
 }
 
-pub fn apply_update(plan: &Path) -> Result<(), String> {
+pub fn apply_update(plan: &Path, restart: bool) -> Result<(), String> {
     let bytes = fs::read(plan).map_err(|e| e.to_string())?;
     let p: Plan = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if !p.target.is_absolute()
@@ -343,15 +346,24 @@ pub fn apply_update(plan: &Path) -> Result<(), String> {
         Err(error) => {
             // The app has already exited. Reopen the unchanged executable when
             // folder permissions or another instance prevent replacement.
-            let _ = Command::new(&p.target)
-                .env("STOWAWAY_DATA", &p.data_root)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
+            if restart {
+                let _ = Command::new(&p.target)
+                    .env("STOWAWAY_DATA", &p.data_root)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
             return Err(error);
         }
     };
+    if !restart {
+        // installed on close: the old file goes, the next launch is the new version
+        let _ = fs::remove_file(backup);
+        let _ = fs::remove_file(&p.download);
+        let _ = fs::remove_file(plan);
+        return Ok(());
+    }
     let restarted = Command::new(&p.target)
         .env("STOWAWAY_DATA", &p.data_root)
         .stdin(Stdio::null())
