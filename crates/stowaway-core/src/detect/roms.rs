@@ -229,6 +229,7 @@ fn explore(bases: &[PathBuf]) -> Found {
             }
         }
     }
+    tracing::debug!("ROM search visited {visited} folders");
     f
 }
 
@@ -261,6 +262,8 @@ struct Root {
     path: PathBuf,
     /// `emulatorLauncher.exe` when this is a RetroBat ROM folder.
     launcher: Option<PathBuf>,
+    /// RetroBat's own system list, for consoles missing from our table.
+    es: HashMap<String, retrobat::EsSystem>,
 }
 
 pub fn detect_in(s: &Search) -> Vec<Discovered> {
@@ -290,18 +293,17 @@ pub fn detect_in(s: &Search) -> Vec<Discovered> {
             roots.push(Root {
                 path: dir,
                 launcher,
+                es: retrobat::read_systems(rb),
             });
         }
     }
     for r in &found.roots {
         if root_keys.insert(key(r)) {
-            let launcher = rb_roots
-                .iter()
-                .find(|rb| key(r).starts_with(&key(rb)))
-                .and_then(|rb| retrobat::launcher(rb));
+            let rb = rb_roots.iter().find(|rb| key(r).starts_with(&key(rb)));
             roots.push(Root {
                 path: r.clone(),
-                launcher,
+                launcher: rb.and_then(|rb| retrobat::launcher(rb)),
+                es: rb.map(|rb| retrobat::read_systems(rb)).unwrap_or_default(),
             });
         }
     }
@@ -332,6 +334,19 @@ pub fn detect_in(s: &Search) -> Vec<Discovered> {
         for (name, path) in dirs {
             if let Some(sys) = systems::system_for_folder(&name) {
                 scan_system(&mut ctx, &path, &name, sys, root);
+            } else if let (Some(l), Some(es)) = (&root.launcher, root.es.get(&name.to_lowercase()))
+            {
+                let files = rom_files(&path, &|e| es.exts.iter().any(|x| x == e));
+                let tpl = format!("-system {} -rom {{rom}}", name.to_lowercase());
+                import(
+                    &mut ctx,
+                    &path,
+                    files,
+                    &name.to_lowercase(),
+                    &es.fullname,
+                    (l, &tpl),
+                    true,
+                );
             }
         }
     }
@@ -344,6 +359,7 @@ pub fn detect_in(s: &Search) -> Vec<Discovered> {
             let root = Root {
                 path: r.clone(),
                 launcher: None,
+                es: HashMap::new(),
             };
             let name = r.file_name().unwrap().to_string_lossy().to_string();
             scan_system(&mut ctx, r, &name, sys, &root);
@@ -387,7 +403,7 @@ fn ext_rank(ext: &str) -> u8 {
 }
 
 /// ROM files below a system folder (three levels), without art / saves / BIOS folders.
-fn rom_files(dir: &Path, sys: &System, only_unique_exts: bool) -> Vec<PathBuf> {
+fn rom_files(dir: &Path, accepts: &dyn Fn(&str) -> bool) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     let mut visited = 0;
@@ -413,11 +429,7 @@ fn rom_files(dir: &Path, sys: &System, only_unique_exts: bool) -> Vec<PathBuf> {
                 continue;
             }
             let ext = ext_of(&p);
-            let ok = if only_unique_exts {
-                sys.exts.contains(&ext.as_str())
-            } else {
-                sys.accepts(&ext)
-            };
+            let ok = accepts(&ext);
             if ok && !name.starts_with('.') && !is_bios(&name) {
                 files.push(p);
             }
@@ -428,7 +440,7 @@ fn rom_files(dir: &Path, sys: &System, only_unique_exts: bool) -> Vec<PathBuf> {
 }
 
 fn scan_system(ctx: &mut Ctx, dir: &Path, folder: &str, sys: &'static System, root: &Root) {
-    let files = rom_files(dir, sys, false);
+    let files = rom_files(dir, &|e| sys.accepts(e));
     if files.is_empty() {
         return;
     }
@@ -452,32 +464,49 @@ fn scan_system(ctx: &mut Ctx, dir: &Path, folder: &str, sys: &'static System, ro
         );
         return;
     };
-    if util::validate_exe_path(&exe).is_err() {
+    import(
+        ctx,
+        dir,
+        files,
+        sys.id,
+        sys.name,
+        (&exe, &tpl),
+        root.launcher.is_some(),
+    );
+}
+
+/// Turns the ROM files of one system folder into discoveries.
+fn import(
+    ctx: &mut Ctx,
+    dir: &Path,
+    files: Vec<PathBuf>,
+    id: &str,
+    name: &str,
+    (exe, tpl): (&Path, &str),
+    via_retrobat: bool,
+) {
+    if files.is_empty() || util::validate_exe_path(exe).is_err() {
         return;
     }
     let gamelist = retrobat::read_gamelist(dir);
     for rom in files {
-        add_rom(
-            ctx,
-            dir,
-            &rom,
-            sys,
-            &exe,
-            &tpl,
-            &gamelist,
-            root.launcher.is_some(),
-        );
+        let who = Who { id, name, exe, tpl };
+        add_rom(ctx, dir, &rom, &who, &gamelist, via_retrobat);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct Who<'a> {
+    id: &'a str,
+    name: &'a str,
+    exe: &'a Path,
+    tpl: &'a str,
+}
+
 fn add_rom(
     ctx: &mut Ctx,
     sys_dir: &Path,
     rom: &Path,
-    sys: &System,
-    exe: &Path,
-    tpl: &str,
+    who: &Who,
     gamelist: &HashMap<String, retrobat::GameEntry>,
     via_retrobat: bool,
 ) {
@@ -502,7 +531,7 @@ fn add_rom(
     if title.trim().is_empty()
         || !ctx
             .titles
-            .insert((sys.id.to_string(), title.to_lowercase()))
+            .insert((who.id.to_string(), title.to_lowercase()))
     {
         return;
     }
@@ -510,20 +539,20 @@ fn add_rom(
     let mut d = Discovered::new(
         Platform::Emulator,
         title,
-        Launch::Exe(exe.to_path_buf()),
+        Launch::Exe(who.exe.to_path_buf()),
         if via_retrobat {
             "retrobat-rom"
         } else {
             "emulator-rom"
         },
     );
-    d.args = tpl.replace("{rom}", &quote(rom));
+    d.args = who.tpl.replace("{rom}", &quote(rom));
     d.external_id = Some(key(rom));
-    d.exe = Some(exe.to_path_buf());
+    d.exe = Some(who.exe.to_path_buf());
     d.size_bytes = md.as_ref().map(|m| m.len());
     d.installed_at = util::ctime_secs(rom);
-    d.tags = vec![sys.name.to_string()];
-    d.cover = retrobat::find_cover(sys_dir, &stem, entry.and_then(|e| e.image.as_deref()));
+    d.tags = vec![who.name.to_string()];
+    d.cover = retrobat::find_cover(sys_dir, &stem, entry.and_then(|e| e.thumb.as_deref()));
     ctx.out.push(d);
 }
 
@@ -579,7 +608,13 @@ fn scan_loose(ctx: &mut Ctx, root: &Path) {
         roms.sort_by_key(|p| key(p));
         for rom in roms {
             let dir = rom.parent().unwrap_or(root).to_path_buf();
-            add_rom(ctx, &dir, &rom, sys, &exe, &tpl, &HashMap::new(), false);
+            let who = Who {
+                id: sys.id,
+                name: sys.name,
+                exe: &exe,
+                tpl: &tpl,
+            };
+            add_rom(ctx, &dir, &rom, &who, &HashMap::new(), false);
         }
     }
 }
@@ -612,6 +647,7 @@ mod tests {
         touch(&rb.join("roms\\snes\\Legend of Zelda, The - A Link to the Past (Europe).zip"));
         touch(&rb.join("roms\\snes\\notes.txt"));
         touch(&rb.join("roms\\snes\\images\\Super Metroid (USA) [!]-image.png"));
+        touch(&rb.join("roms\\snes\\images\\Super Metroid (USA) [!]-thumb.png"));
         touch(&rb.join("roms\\psx\\Final Fantasy VII (Disc 1).cue"));
         touch(&rb.join("roms\\psx\\Final Fantasy VII (Disc 1).bin"));
         touch(&rb.join("roms\\psx\\_info.txt"));
@@ -619,9 +655,13 @@ mod tests {
         touch(&rb.join("roms\\bios\\scph1001.bin"));
         touch(&rb.join("roms\\gba\\Metroid Fusion.gba"));
         touch(&rb.join("roms\\random\\thing.sfc"));
+        touch(&rb.join("roms\\atari5200\\Missile Command.a52"));
+        touch(&rb.join("roms\\ports\\Doom.libretro"));
+        fs::create_dir_all(rb.join("emulationstation\\.emulationstation")).unwrap();
+        fs::write(rb.join("emulationstation\\.emulationstation\\es_systems.cfg"), "<systemList><system><name>atari5200</name><fullname>Atari 5200</fullname><extension>.a52 .zip</extension></system><system><name>ports</name><extension>.libretro</extension></system></systemList>").unwrap();
         fs::write(
             rb.join("roms\\gba\\gamelist.xml"),
-            "<gameList><game id=\"1\"><path>./Metroid Fusion.gba</path><name>Metroid: Fusion &amp; Co</name><image>./media/fusion.png</image></game></gameList>",
+            "<gameList><game id=\"1\"><path>./Metroid Fusion.gba</path><name>Metroid: Fusion &amp; Co</name><thumbnail>./media/fusion.png</thumbnail></game></gameList>",
         )
         .unwrap();
         touch(&rb.join("roms\\gba\\media\\fusion.png"));
@@ -642,7 +682,9 @@ mod tests {
         assert!(titles.contains("Metroid: Fusion & Co"), "{titles:?}");
         assert!(titles.contains("Final Fantasy VII"), "{titles:?}");
         // BIOS, info text and unknown system folders are skipped; cue wins over bin
-        assert_eq!(found.len(), 4, "{titles:?}");
+        assert_eq!(found.len(), 5, "{titles:?}");
+        let a5 = found.iter().find(|d| d.title == "Missile Command").unwrap();
+        assert_eq!(a5.tags, vec!["Atari 5200".to_string()]);
         let sm = found.iter().find(|d| d.title == "Super Metroid").unwrap();
         assert_eq!(sm.tags, vec!["SNES".to_string()]);
         assert!(sm.args.starts_with("-system snes -rom \""));
@@ -652,7 +694,7 @@ mod tests {
             .cover
             .as_ref()
             .unwrap()
-            .ends_with("Super Metroid (USA) [!]-image.png"));
+            .ends_with("Super Metroid (USA) [!]-thumb.png"));
         let ff = found
             .iter()
             .find(|d| d.title == "Final Fantasy VII")

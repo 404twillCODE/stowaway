@@ -118,6 +118,15 @@ fn opt_path(s: Option<String>) -> Option<PathBuf> {
 
 /// Tags and local cover art that a detector supplied alongside a discovery.
 fn apply_extras(tx: &rusqlite::Transaction, game_id: i64, d: &Discovered) -> Result<()> {
+    // A ROM that merely shares a title with a launcher game must not retag or re-cover it.
+    let other_platform: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM installs WHERE game_id=?1 AND platform NOT IN ('emulator'))",
+        params![game_id],
+        |r| r.get(0),
+    )?;
+    if other_platform {
+        return Ok(());
+    }
     for t in d.tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
         tx.execute(
             "INSERT OR IGNORE INTO tags(game_id, tag) VALUES (?1, ?2)",
@@ -1463,6 +1472,19 @@ mod tests {
         let g = &db.load_games().unwrap()[0];
         assert_eq!(g.tags, vec!["SNES".to_string()]);
         assert_eq!(g.cover().unwrap(), &PathBuf::from("C:\\art\\rom.png"));
+    }
+
+    #[test]
+    fn rom_does_not_retag_a_launcher_game() {
+        let mut db = Db::open_memory().unwrap();
+        db.upsert_discovered(&disc(Platform::Steam, "Same Title", Some("1"), None))
+            .unwrap();
+        let mut d = disc(Platform::Emulator, "Same Title", Some("r"), None);
+        d.tags = vec!["SNES".into()];
+        d.cover = Some(PathBuf::from("C:\\art\\x.png"));
+        db.upsert_discovered(&d).unwrap();
+        let g = &db.load_games().unwrap()[0];
+        assert!(g.tags.is_empty() && g.user_cover.is_none());
     }
 
     #[test]

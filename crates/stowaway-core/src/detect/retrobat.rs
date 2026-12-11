@@ -157,7 +157,7 @@ fn tag_text(block: &str, tag: &str) -> Option<String> {
 #[derive(Debug, Default, Clone)]
 pub struct GameEntry {
     pub name: Option<String>,
-    pub image: Option<String>,
+    pub thumb: Option<String>,
     pub hidden: bool,
 }
 
@@ -181,7 +181,7 @@ pub fn read_gamelist(sys_dir: &Path) -> HashMap<String, GameEntry> {
             rel_key(&path),
             GameEntry {
                 name: tag_text(block, "name"),
-                image: tag_text(block, "image").or_else(|| tag_text(block, "thumbnail")),
+                thumb: tag_text(block, "thumbnail"),
                 hidden: tag_text(block, "hidden").is_some_and(|h| h.eq_ignore_ascii_case("true")),
             },
         );
@@ -194,27 +194,27 @@ pub fn rel_key(p: &str) -> String {
     s.strip_prefix(".\\").unwrap_or(&s).to_string()
 }
 
+// Box art only: RetroBat's `-image` files are screenshots, `-thumb` is the portrait box.
 const ART_DIRS: &[&str] = &[
-    "images",
     "media\\box2dfront",
-    "media\\images",
     "media\\covers",
     "media\\boxart",
     "media\\box2d",
     "media\\mixrbv2",
     "media\\mixrbv1",
-    "media\\screenshots",
     "media\\thumbnails",
+    "images",
     "downloaded_images",
     "downloaded_media\\box2dfront",
 ];
-const ART_SUFFIXES: &[&str] = &["", "-image", "-thumb", "-boxart", "-cover", "-box"];
+const ART_SUFFIXES: &[&str] = &["-thumb", "", "-boxart", "-cover", "-box"];
 const ART_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
-/// Cover art for a ROM: the gamelist's `<image>` first, then the conventional media folders.
+/// Cover art for a ROM: the gamelist's `<thumbnail>` first, then the conventional media folders.
 pub fn find_cover(sys_dir: &Path, stem: &str, listed: Option<&str>) -> Option<PathBuf> {
     if let Some(img) = listed {
-        let p = PathBuf::from(img.replace('/', "\\"));
+        let img = img.replace('/', "\\");
+        let p = PathBuf::from(img.strip_prefix(".\\").unwrap_or(&img));
         let p = if p.is_absolute() { p } else { sys_dir.join(p) };
         if p.is_file() {
             return Some(p);
@@ -235,4 +235,64 @@ pub fn find_cover(sys_dir: &Path, stem: &str, listed: Option<&str>) -> Option<Pa
         }
     }
     None
+}
+
+/// A system as described by RetroBat's `es_systems.cfg`.
+#[derive(Debug, Clone)]
+pub struct EsSystem {
+    pub fullname: String,
+    pub exts: Vec<String>,
+}
+
+/// Systems RetroBat can run, keyed by folder name (lower case). PC stores, ports and
+/// script-style systems are left out: those are not ROMs.
+pub fn read_systems(root: &Path) -> HashMap<String, EsSystem> {
+    let mut out = HashMap::new();
+    let text = [
+        "emulationstation\\.emulationstation\\es_systems.cfg",
+        "system\\templates\\emulationstation\\es_systems.cfg",
+    ]
+    .iter()
+    .find_map(|r| std::fs::read_to_string(root.join(r)).ok())
+    .unwrap_or_default();
+    const NOT_ROMS: &[&str] = &[
+        ".lnk",
+        ".bat",
+        ".cmd",
+        ".sh",
+        ".exe",
+        ".libretro",
+        ".steam",
+        ".epic",
+        ".url",
+        ".ps1",
+        ".pc",
+        ".game",
+        ".gog",
+        ".amazon",
+        ".eagames",
+    ];
+    for block in text.split("<system>").skip(1) {
+        let block = block.split("</system>").next().unwrap_or(block);
+        let (Some(name), Some(exts)) = (tag_text(block, "name"), tag_text(block, "extension"))
+        else {
+            continue;
+        };
+        let exts: Vec<String> = exts.split_whitespace().map(|e| e.to_lowercase()).collect();
+        let pc = tag_text(block, "platform").is_some_and(|p| p.eq_ignore_ascii_case("pc"));
+        if pc || exts.iter().any(|e| NOT_ROMS.contains(&e.as_str())) {
+            continue;
+        }
+        out.insert(
+            name.to_lowercase(),
+            EsSystem {
+                fullname: tag_text(block, "fullname").unwrap_or_else(|| name.clone()),
+                exts: exts
+                    .iter()
+                    .map(|e| e.trim_start_matches('.').to_string())
+                    .collect(),
+            },
+        );
+    }
+    out
 }
