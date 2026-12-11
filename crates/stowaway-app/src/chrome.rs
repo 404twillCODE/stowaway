@@ -671,7 +671,7 @@ impl App {
                                 pos2(inner.left() + 10.0, inner.top() + 6.0),
                                 vec2(29.0, 42.0),
                             );
-                            match self.cover(ctx, &g) {
+                            match self.thumb(ctx, &g) {
                                 Some(a) => w::image_cover(ui.painter(), th, &a, 1.0, 4, 0.3),
                                 None => {
                                     w::placeholder_cover(ui.painter(), th, g.display_title(), 4)

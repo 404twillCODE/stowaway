@@ -135,7 +135,7 @@ fn main() -> eframe::Result {
         .with_inner_size([1360.0, 860.0])
         .with_min_inner_size([940.0, 600.0])
         .with_decorations(false)
-        .with_transparent(true)
+        .with_transparent(std::env::var_os("STOWAWAY_OPAQUE").is_none())
         .with_icon(icon)
         .with_visible(true);
     if let Some((x, y, w, h)) = saved_window(&settings) {

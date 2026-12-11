@@ -434,9 +434,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             }
             ui.add_space(crate::chrome::DOCK_H);
         });
-    if amb {
-        ctx.request_repaint_after(std::time::Duration::from_millis(66));
-    } else if age < 2.2 {
+    if age < 2.2 {
         ctx.request_repaint();
     }
 }

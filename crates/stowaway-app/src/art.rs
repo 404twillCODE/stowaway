@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     Cover,
+    /// Small cover for grid cards and lists: a quarter of the memory of `Cover`.
+    Thumb,
     Background,
     Logo,
 }
@@ -16,13 +18,15 @@ impl Kind {
     fn max_dim(self) -> u32 {
         match self {
             Kind::Cover => 640,
+            Kind::Thumb => 400,
             Kind::Background => 1600,
             Kind::Logo => 600,
         }
     }
     fn cap(self) -> usize {
         match self {
-            Kind::Cover => 80,
+            Kind::Cover => 24,
+            Kind::Thumb => 220,
             Kind::Background => 8,
             Kind::Logo => 32,
         }
@@ -38,7 +42,7 @@ struct Decoded {
 
 struct DecodedImage {
     size: [usize; 2],
-    rgba: Vec<u8>,
+    image: ColorImage,
     focus_x: f32,
 }
 
@@ -112,11 +116,15 @@ impl ArtCache {
         for _ in 0..8 {
             let Ok(d) = self.res_rx.try_recv() else { break };
             let state = match d.image {
+                // result for a slot that was evicted meanwhile: drop it instead of uploading
+                Some(_) if !self.slots.contains_key(&d.key) => continue,
                 Some(image) => {
                     let [w, h] = image.size;
-                    let img = ColorImage::from_rgba_unmultiplied(image.size, &image.rgba);
-                    let tex =
-                        ctx.load_texture(d.key.0.to_string_lossy(), img, TextureOptions::LINEAR);
+                    let tex = ctx.load_texture(
+                        d.key.0.to_string_lossy(),
+                        image.image,
+                        TextureOptions::LINEAR,
+                    );
                     State::Ready {
                         tex,
                         size: Vec2::new(w as f32, h as f32),
@@ -133,8 +141,11 @@ impl ArtCache {
         if !self.res_rx.is_empty() {
             ctx.request_repaint();
         }
-        // evict per kind
-        for kind in [Kind::Cover, Kind::Background, Kind::Logo] {
+        // evict per kind (cheap checks first: this runs every frame)
+        if self.slots.len() <= 20 || self.frame % 15 != 0 {
+            return;
+        }
+        for kind in [Kind::Cover, Kind::Thumb, Kind::Background, Kind::Logo] {
             let mut keys: Vec<(&Key, u64)> = self
                 .slots
                 .iter()
@@ -283,9 +294,11 @@ fn decode(path: &Path, kind: Kind) -> Option<DecodedImage> {
         0.5
     };
     let rgba = img.into_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
     Some(DecodedImage {
-        size: [rgba.width() as usize, rgba.height() as usize],
-        rgba: rgba.into_raw(),
+        size,
+        // premultiplying here keeps that work off the UI thread
+        image: ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
         focus_x,
     })
 }

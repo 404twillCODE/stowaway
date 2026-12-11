@@ -118,7 +118,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
                     let Some(g) = games.iter().find(|g| g.id == *gid) else { continue };
                     let y = list.top() + 28.0 + 50.0 * i as f32;
                     let cover = Rect::from_min_size(pos2(list.left() + 28.0, y), vec2(30.0, 44.0));
-                    match app.cover(&ctx, g) {
+                    match app.thumb(&ctx, g) {
                         Some(a) => w::image_poster(ui.painter(), cover, &a, 6),
                         None => w::placeholder_cover(ui.painter(), cover, g.display_title(), 6),
                     }

@@ -128,7 +128,7 @@ pub fn game_card(app: &mut App, ui: &mut Ui, g: &Game, width: f32) -> Response {
             .as_shape(cover_rect, r),
         );
     }
-    let art = app.cover(&ctx, g);
+    let art = app.thumb(&ctx, g);
     let painter = ui.painter();
     match &art {
         Some(a) => {
@@ -439,7 +439,7 @@ pub fn game_row(app: &mut App, ui: &mut Ui, g: &Game, compact: bool, zebra: bool
     let mut x = rect.left() + 12.0;
     if !compact {
         let th = Rect::from_min_size(pos2(x, rect.top() + 7.0), vec2(32.0, 48.0));
-        match app.cover(&ctx, g) {
+        match app.thumb(&ctx, g) {
             Some(a) => w::image_poster(ui.painter(), th, &a, 4),
             None => w::placeholder_cover(ui.painter(), th, g.display_title(), 4),
         }

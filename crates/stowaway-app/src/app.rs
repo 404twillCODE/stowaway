@@ -670,7 +670,15 @@ impl App {
         self.view_dirty = false;
     }
 
+    /// Full-size cover (Big Picture, backdrops).
     pub fn cover(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
+        self.cover_of(ctx, g, Kind::Cover)
+    }
+    /// Small cover for cards and lists.
+    pub fn thumb(&mut self, ctx: &egui::Context, g: &Game) -> Option<Art> {
+        self.cover_of(ctx, g, Kind::Thumb)
+    }
+    fn cover_of(&mut self, ctx: &egui::Context, g: &Game, kind: Kind) -> Option<Art> {
         let anim = !theme::reduced();
         // A missing/broken custom cover must not mask a working provider image.
         for p in [
@@ -682,11 +690,11 @@ impl App {
         .into_iter()
         .flatten()
         {
-            if let Some(a) = self.art.get(ctx, p, Kind::Cover, anim) {
+            if let Some(a) = self.art.get(ctx, p, kind, anim) {
                 return Some(a);
             }
             // still decoding: wait for it instead of decoding the fallback images too
-            if self.art.is_pending(p, Kind::Cover) {
+            if self.art.is_pending(p, kind) {
                 return None;
             }
         }
@@ -1894,6 +1902,7 @@ impl eframe::App for App {
         let t0 = std::time::Instant::now();
         self.update_inner(ctx, frame);
         self.dev_bench(ctx, t0.elapsed());
+        pace_frames();
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -2003,6 +2012,7 @@ impl App {
         self.run_actions(ctx);
         self.dev_screenshots(ctx);
         self.dev_autoplay(ctx);
+        self.dev_smoke(ctx);
         // periodic light work: drive list refresh only while Discovery is open
         let now = ctx.input(|i| i.time);
         if self.page == Page::Discovery && now - self.drives_checked > 3.0 {
@@ -2033,6 +2043,140 @@ impl App {
         if now > 30.0 {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// Developer aid: `STOWAWAY_SMOKE=<file>` tours every page and several settings, one step at a
+    /// time, writing `index|name|scroll` to the file as each step begins so an outside script can
+    /// scroll the window and sample CPU/GPU/RAM. Original settings are restored before it exits.
+    fn dev_smoke(&mut self, ctx: &egui::Context) {
+        use std::sync::Mutex;
+        type Saved = (stowaway_core::config::Settings, Page);
+        static STATE: Mutex<Option<(usize, f64, Option<Saved>)>> = Mutex::new(None);
+        let Ok(out) = std::env::var("STOWAWAY_SMOKE") else {
+            return;
+        };
+        const STEP: f64 = 7.0;
+        // (name, scrolls)
+        const STEPS: &[(&str, bool)] = &[
+            ("home-idle", false),
+            ("home-scroll", true),
+            ("library-grid", true),
+            ("library-grid-small", true),
+            ("library-grid-large", true),
+            ("library-list", true),
+            ("library-compact", true),
+            ("library-idle", false),
+            ("details", true),
+            ("stats", true),
+            ("discovery", true),
+            ("settings-tabs", true),
+            ("library-light", true),
+            ("library-glass", true),
+            ("bigpicture", true),
+        ];
+        static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let now = ctx.input(|i| i.time);
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        let mut guard = STATE.lock().unwrap();
+        if now < 4.0 {
+            return;
+        }
+        let st = guard.get_or_insert_with(|| {
+            (
+                usize::MAX,
+                now,
+                Some((self.settings.read().clone(), self.page)),
+            )
+        });
+        let idx = if st.0 == usize::MAX {
+            0
+        } else {
+            ((now - st.1) / STEP) as usize
+        };
+        if idx >= STEPS.len() {
+            if let Some((orig, page)) = st.2.take() {
+                *self.settings.write() = orig.clone();
+                theme::set_reduce_motion(orig.reduce_motion);
+                theme::apply(
+                    ctx,
+                    theme::palette_for(&orig),
+                    orig.reduce_motion,
+                    orig.ui_scale,
+                );
+                self.page = page;
+                self.bigpicture = false;
+                self.view_dirty = true;
+                let _ = std::fs::write(&out, "done");
+            }
+            if now - st.1 > STEPS.len() as f64 * STEP + 1.0 {
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
+        let name = STEPS[idx].0;
+        if st.0 != idx {
+            if st.0 == usize::MAX {
+                st.1 = now;
+            }
+            st.0 = idx;
+            // frames drawn during the step that just ended, for the outside script
+            let n = FRAMES.swap(0, std::sync::atomic::Ordering::Relaxed);
+            if idx > 0 {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(format!("{out}.frames"))
+                {
+                    let _ = writeln!(f, "{} {:.1}", STEPS[idx - 1].0, n as f64 / STEP);
+                }
+            }
+            let _ = std::fs::write(&out, format!("{idx}|{name}|{}", STEPS[idx].1 as u8));
+            let first = self.games.first().map(|g| g.id).unwrap_or(0);
+            self.bigpicture = false;
+            let look = |this: &mut Self, f: &dyn Fn(&mut stowaway_core::config::Settings)| {
+                f(&mut this.settings.write());
+                let s = this.settings.read().clone();
+                theme::apply(ctx, theme::palette_for(&s), s.reduce_motion, s.ui_scale);
+            };
+            use stowaway_core::config::{Theme, ViewMode};
+            match name {
+                "home-idle" | "home-scroll" => self.page = Page::Home,
+                "library-grid" => {
+                    self.page = Page::Library;
+                    look(self, &|s| s.view_mode = ViewMode::Grid);
+                }
+                "library-grid-small" => look(self, &|s| s.card_size = 0.7),
+                "library-grid-large" => look(self, &|s| s.card_size = 1.5),
+                "library-list" => look(self, &|s| {
+                    s.card_size = 1.0;
+                    s.view_mode = ViewMode::List
+                }),
+                "library-compact" => look(self, &|s| s.view_mode = ViewMode::Compact),
+                "library-idle" => look(self, &|s| s.view_mode = ViewMode::Grid),
+                "details" => self.page = Page::Details(first),
+                "stats" => self.page = Page::Stats,
+                "discovery" => self.page = Page::Discovery,
+                "settings-tabs" => self.page = Page::Settings,
+                "library-light" => {
+                    self.page = Page::Library;
+                    look(self, &|s| s.theme = Theme::Light);
+                }
+                "library-glass" => look(self, &|s| s.theme = Theme::Glass),
+                "bigpicture" => {
+                    look(self, &|s| s.theme = Theme::Dark);
+                    self.bigpicture = true;
+                }
+                _ => {}
+            }
+            self.page_t0 = now;
+            self.view_dirty = true;
+        }
+        if name == "settings-tabs" {
+            self.ui.settings_tab = (((now - st.1) % STEP) / 1.4) as usize % 5;
         }
     }
 
@@ -2254,4 +2398,25 @@ impl App {
         );
         ctx.request_repaint();
     }
+}
+
+/// Caps the frame rate at the display's refresh rate. Swap-interval vsync is not honoured on some
+/// drivers/compositors, and without this an animation or scroll redraws hundreds of times a second.
+fn pace_frames() {
+    use std::sync::{Mutex, OnceLock};
+    static MIN: OnceLock<std::time::Duration> = OnceLock::new();
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let min = *MIN.get_or_init(|| {
+        let hz = crate::win::refresh_rate_hz().clamp(30, 60);
+        std::time::Duration::from_micros(1_000_000 / u64::from(hz))
+    });
+    let mut last = LAST.lock().unwrap();
+    if let Some(prev) = *last {
+        let target = prev + min;
+        let now = std::time::Instant::now();
+        if target > now {
+            std::thread::sleep(target - now);
+        }
+    }
+    *last = Some(std::time::Instant::now());
 }
