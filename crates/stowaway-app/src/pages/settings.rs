@@ -42,7 +42,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(10.0);
         });
-    egui::ScrollArea::vertical()
+    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             egui::Frame::new()
@@ -106,12 +106,7 @@ fn appearance(app: &mut App, ui: &mut Ui) {
             "Used in the Home greeting. Leave empty to use your Windows account name.",
         ));
         ui.add_space(4.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut s.display_name)
-                .hint_text("Your name")
-                .char_limit(24)
-                .desired_width(260.0),
-        );
+        w::text_field(ui, &mut s.display_name, "Your name", 260.0, None, false, 24);
     });
     group(ui, "Theme", |ui| {
         let mut s = settings.write();
@@ -162,14 +157,23 @@ fn appearance(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
             ui.label(w::dim("Custom colour"));
             let valid = s.accent_hex.is_empty() || theme::custom_accent(&s.accent_hex).is_some();
-            ui.add(
-                egui::TextEdit::singleline(&mut s.accent_hex)
-                    .hint_text("#8754F5")
-                    .char_limit(7)
-                    .desired_width(90.0)
-                    .text_color(if valid { pal.text } else { pal.danger }),
+            let cur = theme::custom_accent(&s.accent_hex).unwrap_or(pal.accent);
+            // full colour picker: hue bar, saturation / brightness square, hex entry
+            let mut rgb = [cur.r(), cur.g(), cur.b()];
+            if egui::color_picker::color_edit_button_srgb(ui, &mut rgb).changed() {
+                s.accent_hex = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+            }
+            w::text_field(
+                ui,
+                &mut s.accent_hex,
+                "#8754F5",
+                120.0,
+                Some(if valid { pal.text } else { pal.danger }),
+                false,
+                7,
             );
         });
     });
@@ -255,19 +259,6 @@ fn general(app: &mut App, ui: &mut Ui) {
                 w::toggle(ui, &mut s.minimize_on_launch);
             },
         );
-    });
-    group(ui, "Discord", |ui| {
-        let mut s = settings.write();
-        w::setting_row(ui, "Show what I am playing", "Rich Presence over Discord's local connection. Needs your own Discord application ID; nothing else is sent.", |ui| {
-            w::toggle(ui, &mut s.discord_enabled);
-        });
-        if s.discord_enabled {
-            ui.add(
-                egui::TextEdit::singleline(&mut s.discord_client_id)
-                    .hint_text("Discord application ID")
-                    .desired_width(300.0),
-            );
-        }
     });
     group(ui, "Updates", |ui| {
         {
@@ -393,10 +384,14 @@ fn artwork(app: &mut App, ui: &mut Ui) {
         });
         ui.label(w::dim("SteamGridDB API key (optional, your own)"));
         ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut s.steamgriddb_key)
-                    .password(!app.ui.key_visible)
-                    .desired_width(320.0),
+            w::text_field(
+                ui,
+                &mut s.steamgriddb_key,
+                "API key",
+                340.0,
+                None,
+                !app.ui.key_visible,
+                0,
             );
             if w::icon_button(ui, Icon::Eye, "Show or hide the key", app.ui.key_visible).clicked() {
                 app.ui.key_visible = !app.ui.key_visible;
@@ -664,7 +659,6 @@ pub fn export_library(app: &mut App) {
     let mut settings = serde_json::to_value(&*app.settings.read()).unwrap_or_default();
     if let Some(o) = settings.as_object_mut() {
         o.remove("steamgriddb_key");
-        o.remove("discord_client_id");
     }
     let doc = json!({ "format": "stowaway-library", "version": 1, "exported": now_ts(), "settings": settings, "games": games });
     match std::fs::write(
@@ -776,7 +770,6 @@ pub fn import_library(app: &mut App) {
             imported.steamgriddb_key = cur.steamgriddb_key;
             // Emulator entries name programs to run; they are never taken from a file.
             imported.emulators = cur.emulators;
-            imported.discord_client_id = cur.discord_client_id;
             imported.first_run_done = true;
             imported.setup_done = true;
             *app.settings.write() = imported;

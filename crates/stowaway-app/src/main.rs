@@ -5,7 +5,6 @@ mod art;
 mod backend;
 mod brand;
 mod chrome;
-mod discord;
 mod icons;
 mod pages;
 mod theme;
@@ -130,6 +129,12 @@ fn main() -> eframe::Result {
         .with_transparent(true)
         .with_icon(icon)
         .with_visible(true);
+    if let Some((x, y, w, h)) = saved_window(&settings) {
+        vp = vp.with_position([x, y]).with_inner_size([w, h]);
+    }
+    if settings.win_maximized {
+        vp = vp.with_maximized(true);
+    }
     if let Ok(env) = std::env::var("STOWAWAY_WINDOW") {
         // dev/testing aid: "WxH"
         if let Some((w, h)) = env.split_once('x') {
@@ -157,4 +162,26 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, paths, db, start_hidden)))),
     )
+}
+
+/// The window rect saved at last exit, if it still lands on a connected monitor.
+fn saved_window(s: &stowaway_core::config::Settings) -> Option<(f32, f32, f32, f32)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN,
+    };
+    let [x, y, w, h] = s.win_rect;
+    if w < 940.0 || h < 600.0 {
+        return None;
+    }
+    let (vx, vy, vw, vh) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN) as f32,
+            GetSystemMetrics(SM_YVIRTUALSCREEN) as f32,
+            GetSystemMetrics(SM_CXVIRTUALSCREEN) as f32,
+            GetSystemMetrics(SM_CYVIRTUALSCREEN) as f32,
+        )
+    };
+    let on_screen = x >= vx - 8.0 && y >= vy - 8.0 && x <= vx + vw - 200.0 && y <= vy + vh - 120.0;
+    on_screen.then_some((x, y, w, h))
 }

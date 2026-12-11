@@ -598,7 +598,7 @@ pub fn card_strip(
             });
         }
     });
-    egui::ScrollArea::horizontal()
+    egui::ScrollArea::horizontal().drag_to_scroll(false)
         .id_salt(id)
         .auto_shrink([false, true])
         .show(ui, |ui| {

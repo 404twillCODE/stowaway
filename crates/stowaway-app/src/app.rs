@@ -259,7 +259,9 @@ pub struct App {
     pub tray: Option<crate::tray::TrayHandle>,
     pub loaded_once: bool,
     pub quitting: bool,
-    pub discord: Option<crate::discord::Discord>,
+    /// Last normal (not maximised) window rect: x, y, width, height.
+    pub win_rect: Option<[f32; 4]>,
+    pub win_maximized: bool,
     pub exe_path: PathBuf,
     pub window_hidden: bool,
     started_hidden: bool,
@@ -351,7 +353,8 @@ impl App {
             tray,
             loaded_once: false,
             quitting: false,
-            discord: None,
+            win_rect: None,
+            win_maximized: false,
             exe_path,
             window_hidden: start_hidden,
             started_hidden: false,
@@ -382,7 +385,6 @@ impl App {
             s.first_run_done = true;
             s.save(&app.db);
         }
-        app.refresh_discord_setting();
         if !auto_scan && settings_v.import_launcher_playtime {
             app.ui.playtime_busy = true;
             app.backend.sync_playtime(None);
@@ -392,19 +394,6 @@ impl App {
             app.backend.check_updates();
         }
         app
-    }
-
-    pub fn refresh_discord_setting(&mut self) {
-        let s = self.settings.read();
-        if s.discord_enabled && !s.discord_client_id.trim().is_empty() {
-            if self.discord.is_none() {
-                self.discord = Some(crate::discord::Discord::start(
-                    s.discord_client_id.trim().to_string(),
-                ));
-            }
-        } else {
-            self.discord = None;
-        }
     }
 
     // ------------------------------------------------------------ data
@@ -633,7 +622,6 @@ impl App {
                     } else {
                         self.running.insert(game_id, state);
                     }
-                    self.update_presence();
                     if state == RunState::Running {
                         let s = self.settings.read().minimize_on_launch;
                         if s {
@@ -740,21 +728,6 @@ impl App {
                     self.reload();
                 }
             }
-        }
-    }
-
-    fn update_presence(&mut self) {
-        if let Some(d) = &self.discord {
-            let playing = self
-                .running
-                .iter()
-                .find(|(_, s)| **s == RunState::Running)
-                .map(|(id, _)| *id);
-            d.set(
-                playing
-                    .and_then(|id| self.game(id))
-                    .map(|g| g.display_title().to_string()),
-            );
         }
     }
 
@@ -1454,7 +1427,6 @@ impl App {
                 theme::set_reduce_motion(s.reduce_motion);
                 theme::apply(ctx, theme::palette_for(&s), s.reduce_motion, s.ui_scale);
                 self.backend.start_watching();
-                self.refresh_discord_setting();
             }
             Action::BackupNow => {
                 let name = format!(
@@ -1745,6 +1717,13 @@ impl eframe::App for App {
         self.backend
             .meta
             .send(stowaway_core::metadata::MetaCmd::Shutdown);
+        {
+            let mut st = self.settings.write();
+            if let Some(r) = self.win_rect {
+                st.win_rect = r;
+            }
+            st.win_maximized = self.win_maximized;
+        }
         let s = self.settings.read().clone();
         s.save(&self.db);
     }
@@ -1752,6 +1731,19 @@ impl eframe::App for App {
 
 impl App {
     fn update_inner(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // remember where the window is so it reopens in the same place and size
+        ctx.input(|i| {
+            let v = i.viewport();
+            let max = v.maximized.unwrap_or(false);
+            self.win_maximized = max;
+            if !max && !v.minimized.unwrap_or(false) && !v.fullscreen.unwrap_or(false) {
+                if let (Some(o), Some(inn)) = (v.outer_rect, v.inner_rect) {
+                    if o.min.x > -30000.0 && o.min.y > -30000.0 {
+                        self.win_rect = Some([o.min.x, o.min.y, inn.width(), inn.height()]);
+                    }
+                }
+            }
+        });
         if self.window_hidden && !self.started_hidden {
             // The window must exist to be shown later from the tray, so it is created normally
             // and hidden once eframe has finished its own first-frame show.

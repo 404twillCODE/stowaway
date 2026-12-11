@@ -146,7 +146,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     );
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_width(width);
-        egui::ScrollArea::vertical()
+        egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
@@ -322,7 +322,7 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
                             .chars()
                             .rev()
                             .collect();
-                        format!("Searching drives: {n} folders checked   ...{tail}")
+                        format!("Searching drives: {n} folders checked\n...{tail}")
                     })
                     .unwrap_or_default()
             } else if !app.scan_step.is_empty() {
@@ -332,7 +332,16 @@ fn find_games(app: &mut App, ui: &mut Ui, ctx: &egui::Context, now: f64) {
             } else {
                 "Starting".to_string()
             };
-            ui.label(egui::RichText::new(status).size(12.5).color(pal.faint));
+            // Always two fixed-height, single-line rows so long paths never reflow the card.
+            let (l1, l2) = status.split_once('\n').unwrap_or((status.as_str(), ""));
+            let wide = ui.available_width();
+            for line in [l1, l2] {
+                ui.add_sized(
+                    [wide, 18.0],
+                    egui::Label::new(egui::RichText::new(line).size(12.5).color(pal.faint))
+                        .truncate(),
+                );
+            }
             ui.add_space(10.0);
             w::progress_bar(ui, 1.0, 6.0, !launchers_done || deep);
             ui.add_space(8.0);

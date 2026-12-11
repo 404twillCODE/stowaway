@@ -13,7 +13,7 @@ use stowaway_core::util::{human_bytes, human_duration};
 
 pub fn ui(app: &mut App, ui: &mut Ui) {
     let pal = p();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false).auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 28, right: 28, top: crate::chrome::TOP_PAD as i8, bottom: 112 }).show(ui, |ui| {
             page_header(ui, "Discovery", "Find games across launchers, drives and folders. Scans only read; nothing is modified or deleted.");
 

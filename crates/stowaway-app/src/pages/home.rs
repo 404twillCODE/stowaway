@@ -291,7 +291,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
     let age = (now_t - app.page_t0).max(0.0) as f32;
     let amb = ambient(app, &ctx);
 
-    egui::ScrollArea::vertical()
+    egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let origin = ui.next_widget_position();

@@ -96,7 +96,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
             let real_rows = view.len().div_ceil(cols);
             // one extra empty row so the last games can scroll clear of the floating dock
             let rows = real_rows + 1;
-            egui::ScrollArea::vertical()
+            egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show_rows(ui, row_h, rows, |ui, range| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
@@ -121,7 +121,7 @@ pub fn ui(app: &mut App, ui: &mut Ui) {
         ViewMode::List | ViewMode::Compact => {
             let compact = mode == ViewMode::Compact;
             let rh = if compact { 34.0 } else { 62.0 } + 4.0;
-            egui::ScrollArea::vertical()
+            egui::ScrollArea::vertical().id_salt(("scroll", app.page_t0.to_bits())).drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show_rows(ui, rh, view.len() + 2, |ui, range| {
                     ui.spacing_mut().item_spacing.y = 4.0;

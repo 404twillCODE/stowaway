@@ -84,8 +84,6 @@ pub struct Settings {
     pub last_backup: i64,
     pub check_updates_on_start: bool,
     pub import_launcher_playtime: bool,
-    pub discord_enabled: bool,
-    pub discord_client_id: String,
     pub first_run_done: bool,
     /// How see-through the Glass theme is: 0 = nearly solid, 1 = as clear as is readable.
     pub glass_clarity: f32,
@@ -93,6 +91,9 @@ pub struct Settings {
     pub setup_done: bool,
     /// Name used in the Home greeting; empty means the Windows account name.
     pub display_name: String,
+    /// Last window placement (x, y, width, height in points); zeros mean never saved.
+    pub win_rect: [f32; 4],
+    pub win_maximized: bool,
     /// Optional custom accent as hex (`#RRGGBB`); overrides `accent` when valid.
     pub accent_hex: String,
 }
@@ -123,12 +124,12 @@ impl Default for Settings {
             last_backup: 0,
             check_updates_on_start: true,
             import_launcher_playtime: true,
-            discord_enabled: false,
-            discord_client_id: String::new(),
             first_run_done: false,
             glass_clarity: 0.5,
             setup_done: false,
             display_name: String::new(),
+            win_rect: [0.0; 4],
+            win_maximized: false,
             accent_hex: String::new(),
         }
     }

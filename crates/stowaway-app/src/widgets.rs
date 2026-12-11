@@ -521,3 +521,48 @@ pub fn pill(
     painter.text(r.center(), Align2::CENTER_CENTER, text, font, fg);
     w
 }
+
+/// A single-line text box with the app's own look: fixed height, rounded, inset fill and an
+/// accent ring while focused. `text_color` lets callers flag invalid input.
+pub fn text_field(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    text_color: Option<Color32>,
+    password: bool,
+    char_limit: usize,
+) -> Response {
+    let pal = p();
+    let fr = egui::Frame::new()
+        .fill(pal.bg3)
+        .stroke(Stroke::new(1.0, pal.line))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(12, 0))
+        .show(ui, |ui| {
+            ui.set_height(36.0);
+            let mut te = egui::TextEdit::singleline(text)
+                .frame(false)
+                .margin(vec2(0.0, 0.0))
+                .vertical_align(egui::Align::Center)
+                .font(FontId::proportional(14.0))
+                .hint_text(egui::RichText::new(hint).color(pal.faint))
+                .desired_width(width - 24.0)
+                .password(password)
+                .text_color(text_color.unwrap_or(pal.text));
+            if char_limit > 0 {
+                te = te.char_limit(char_limit);
+            }
+            ui.add_sized([width - 24.0, 36.0], te)
+        });
+    let resp = fr.inner;
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            fr.response.rect,
+            CornerRadius::same(10),
+            Stroke::new(1.5, pal.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp
+}

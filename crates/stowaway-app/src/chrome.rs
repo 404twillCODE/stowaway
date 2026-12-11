@@ -130,6 +130,7 @@ impl App {
                 let mut x = tools.left() + 6.0;
                 let cy = tools.center().y;
                 let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                let at_edge = maximized || ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 let round_btn = |ui: &mut egui::Ui,
                                  x: &mut f32,
                                  id: &str,
@@ -139,7 +140,17 @@ impl App {
                  -> bool {
                     let r = Rect::from_center_size(pos2(*x + 19.0, cy), vec2(38.0, 38.0));
                     *x += 38.0;
-                    let resp = ui.interact(r, egui::Id::new(("tb", id)), Sense::click());
+                    // Close reaches the very corner of the screen when maximised, so a flick
+                    // of the mouse into the corner always hits it.
+                    let hit = if danger && at_edge {
+                        Rect::from_min_max(
+                            pos2(r.left(), screen.top()),
+                            pos2(screen.right(), r.bottom()),
+                        )
+                    } else {
+                        r
+                    };
+                    let resp = ui.interact(hit, egui::Id::new(("tb", id)), Sense::click());
                     let t = theme::anim(ctx, resp.id.with("h"), resp.hovered(), 0.12);
                     let rr = r.expand(2.0 * t);
                     ui.painter().circle_filled(
@@ -587,8 +598,12 @@ impl App {
                             .font(FontId::proportional(18.0))
                             .frame(false)
                             .desired_width(width - 44.0)
-                            .margin(vec2(22.0, 13.0));
-                        let out = te.show(ui);
+                            .vertical_align(egui::Align::Center)
+                            .margin(vec2(22.0, 0.0));
+                        // a fixed 54px row so the text sits centred above the divider
+                        let (row, _) = ui.allocate_exact_size(vec2(width, 54.0), Sense::hover());
+                        let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(row));
+                        let out = te.min_size(row.size()).show(&mut row_ui);
                         let resp = out.response.clone();
                         if self.ui.pal_focus || !resp.has_focus() {
                             resp.request_focus();
@@ -619,7 +634,7 @@ impl App {
                         }
                         ui.painter().hline(
                             ui.min_rect().x_range(),
-                            resp.rect.bottom(),
+                            row.bottom(),
                             Stroke::new(1.0, pal.line),
                         );
                         ui.add_space(6.0);

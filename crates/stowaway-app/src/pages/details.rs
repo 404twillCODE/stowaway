@@ -27,7 +27,8 @@ pub fn ui(app: &mut App, ui: &mut Ui, id: i64) {
     };
     let ctx = ui.ctx().clone();
     egui::ScrollArea::vertical()
-        .id_salt(("details", id))
+        .id_salt(("details", id, app.page_t0.to_bits()))
+        .drag_to_scroll(false)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             egui::Frame::new()
