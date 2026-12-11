@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+### Added
+- Optional startup update checks, enabled by default, with an update notification.
+- In-app download progress, SHA-256 verification, and Restart and install for installed and portable copies. A native Rust helper waits for Stowaway to close, replaces the executable, preserves library data, and restarts the app.
+- Release builds now run formatting, strict lint checks and tests, and reject tags that do not match the Rust package version.
+
 ### Fixed
 - Existing standalone Tarkov and Tarkov Arena entries open the official Battlestate Games Launcher to prepare authentication and BattlEye; the UI explains that Play must be pressed there.
 - Steam artwork lookup supports both flat and nested library caches, PNG/WebP covers, and library header images.

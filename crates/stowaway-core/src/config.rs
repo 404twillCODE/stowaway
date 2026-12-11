@@ -80,7 +80,7 @@ pub struct Settings {
     pub auto_backup: bool,
     pub backups_to_keep: usize,
     pub last_backup: i64,
-    pub check_updates: bool,
+    pub check_updates_on_start: bool,
     pub discord_enabled: bool,
     pub discord_client_id: String,
     pub first_run_done: bool,
@@ -110,7 +110,7 @@ impl Default for Settings {
             auto_backup: true,
             backups_to_keep: 5,
             last_backup: 0,
-            check_updates: false,
+            check_updates_on_start: true,
             discord_enabled: false,
             discord_client_id: String::new(),
             first_run_done: false,
@@ -153,11 +153,22 @@ mod tests {
         assert_eq!(s.accent, 3);
         assert_eq!(s.theme, Theme::Light);
         assert!(s.auto_scan_on_start);
+        assert!(s.check_updates_on_start);
     }
     #[test]
     fn garbage_blob_falls_back() {
         let db = Db::open_memory().unwrap();
         db.setting_set("settings", "{{{").unwrap();
         assert_eq!(Settings::load(&db).accent, 0);
+    }
+
+    #[test]
+    fn startup_update_checks_can_be_disabled_and_persisted() {
+        let db = Db::open_memory().unwrap();
+        db.setting_set("settings", r#"{"check_updates_on_start":false}"#)
+            .unwrap();
+        assert!(!Settings::load(&db).check_updates_on_start);
+        Settings::load(&db).save(&db);
+        assert!(!Settings::load(&db).check_updates_on_start);
     }
 }

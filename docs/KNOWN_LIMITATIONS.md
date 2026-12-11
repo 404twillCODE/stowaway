@@ -9,7 +9,7 @@
 * **Accessibility**: egui exposes basic AccessKit information; full screen-reader support is not a goal of this release.
 * **Windows on Arm and 32-bit** are not built or tested; the release is x64.
 * **Code signing**: binaries are unsigned, so SmartScreen may warn on first run.
-* **Auto-update** is intentionally not implemented; the update check only tells you when a newer release exists.
+* **App updates** use stable GitHub releases with the matching Windows executable and `SHA256SUMS.txt`. Commits alone do not create an app update. Downloads and restarts require your click; updates wait for the app to close and preserve library data. A folder without write permission or another open copy can prevent replacement; the helper reports the failure. Administrator-only installs may need their installer instead.
 * **Light theme** is a first-class palette but received less visual polish than the dark theme.
 * **Removing a game that a launcher manages** (Steam, Epic, ...) hides it permanently, because a rescan would otherwise re-add it. There is no undo button yet; manually added games are deleted from the database outright. Files on disk are never touched either way.
 * **Restoring a backup** replaces the library; desktop shortcuts created earlier (`--launch <id>`) and in-flight artwork lookups refer to the old game ids and may point at the wrong game afterwards. Restore is refused while a game is running.

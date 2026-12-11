@@ -202,15 +202,50 @@ fn general(app: &mut App, ui: &mut Ui) {
     group(ui, "Updates", |ui| {
         {
             let mut s = settings.write();
-            w::setting_row(ui, "Check for updates", "Asks GitHub for the latest release when you press the button below. Nothing is downloaded or installed automatically.", |ui| {
-                w::toggle(ui, &mut s.check_updates);
+            w::setting_row(ui, "Check for updates on startup", "Looks for new releases on GitHub when Stowaway opens. You choose when to download and restart to install.", |ui| {
+                w::toggle(ui, &mut s.check_updates_on_start);
             });
         }
-        if w::ghost_button(ui, "Check now", Some(Icon::Refresh)).clicked() {
+        ui.label(w::dim(format!(
+            "Installed version: {}",
+            env!("CARGO_PKG_VERSION")
+        )));
+        let busy =
+            app.ui.update_checking || app.ui.update_downloading || app.ui.update_ready.is_some();
+        if ui
+            .add_enabled_ui(!busy, |ui| {
+                w::ghost_button(ui, "Check now", Some(Icon::Refresh))
+            })
+            .inner
+            .clicked()
+        {
             app.actions.push(Action::CheckUpdates);
         }
         if let Some(m) = &app.ui.update_msg {
             ui.label(w::dim(m.clone()));
+        }
+        if let Some((received, total)) = app.ui.update_progress {
+            ui.add(egui::ProgressBar::new(received as f32 / total.max(1) as f32).show_percentage());
+        }
+        if app.ui.update_ready.is_some() {
+            if w::accent_button(ui, "Restart and install update", Some(Icon::Refresh), true)
+                .clicked()
+            {
+                app.actions.push(Action::ApplyUpdate);
+            }
+        } else if let Some(release) = &app.ui.update_release {
+            let label = format!("Download version {}", release.version);
+            let page = release.page.clone();
+            if ui
+                .add_enabled_ui(!app.ui.update_downloading, |ui| {
+                    w::accent_button(ui, &label, Some(Icon::Refresh), true)
+                })
+                .inner
+                .clicked()
+            {
+                app.actions.push(Action::DownloadUpdate);
+            }
+            ui.hyperlink_to("Release notes", page);
         }
     });
 }

@@ -13,9 +13,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.1
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq stowaway-app).version
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Release tag must match Cargo version v$version" }
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
       - name: Build
-        run: cargo build --release -p stowaway-app
+        run: cargo build --release -p stowaway-app --locked
       - name: Package
         shell: pwsh
         run: |

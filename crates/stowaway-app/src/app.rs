@@ -157,6 +157,8 @@ pub enum Action {
     ClearScanCache,
     ApplyStartup,
     CheckUpdates,
+    DownloadUpdate,
+    ApplyUpdate,
     EnterBigPicture,
     ExitBigPicture,
     ClearHistory,
@@ -197,6 +199,11 @@ pub struct UiState {
     pub details_scroll_reset: bool,
     pub backups: Vec<(String, PathBuf, u64)>,
     pub update_msg: Option<String>,
+    pub update_checking: bool,
+    pub update_downloading: bool,
+    pub update_progress: Option<(u64, u64)>,
+    pub update_release: Option<crate::updater::Release>,
+    pub update_ready: Option<crate::updater::StagedUpdate>,
     pub key_visible: bool,
 }
 
@@ -337,6 +344,10 @@ impl App {
             s.save(&app.db);
         }
         app.refresh_discord_setting();
+        if settings_v.check_updates_on_start {
+            app.ui.update_checking = true;
+            app.backend.check_updates();
+        }
         app
     }
 
@@ -637,17 +648,43 @@ impl App {
                 },
                 Msg::Pad(pad) => crate::pages::bigpicture::on_pad(self, ctx, pad),
                 Msg::Update(r) => {
+                    self.ui.update_checking = false;
                     self.ui.update_msg = Some(match r {
-                        Ok((tag, url)) => {
-                            let cur = format!("v{}", env!("CARGO_PKG_VERSION"));
-                            if tag.trim_start_matches('v') == cur.trim_start_matches('v') {
-                                format!("You are up to date ({cur}).")
-                            } else {
-                                format!("Latest release is {tag}: {url}")
-                            }
+                        Ok(Some(release)) => {
+                            let message = format!("Stowaway {} is available.", release.version);
+                            self.ui.update_release = Some(release);
+                            self.toast(
+                                format!("{message} Open Settings → General to update."),
+                                ToastKind::Info,
+                            );
+                            message
+                        }
+                        Ok(None) => {
+                            self.ui.update_release = None;
+                            format!("You are up to date (v{}).", env!("CARGO_PKG_VERSION"))
                         }
                         Err(e) => format!("Could not check for updates: {e}"),
                     });
+                }
+                Msg::UpdateProgress(received, total) => {
+                    self.ui.update_progress = Some((received, total));
+                }
+                Msg::UpdateReady(result) => {
+                    self.ui.update_downloading = false;
+                    self.ui.update_progress = None;
+                    match result {
+                        Ok(staged) => {
+                            self.ui.update_ready = Some(staged);
+                            self.ui.update_msg = Some(
+                                "Update verified and ready. Restart Stowaway to install it.".into(),
+                            );
+                            self.toast(
+                                "Update ready. Open Settings to restart and install.",
+                                ToastKind::Success,
+                            );
+                        }
+                        Err(e) => self.ui.update_msg = Some(format!("Update download failed: {e}")),
+                    }
                 }
             }
         }
@@ -1796,8 +1833,50 @@ impl App {
                 }
             }
             Action::CheckUpdates => {
-                self.ui.update_msg = Some("Checking…".into());
-                self.backend.check_updates();
+                if !self.ui.update_checking
+                    && !self.ui.update_downloading
+                    && self.ui.update_ready.is_none()
+                {
+                    self.ui.update_checking = true;
+                    self.ui.update_msg = Some("Checking…".into());
+                    self.backend.check_updates();
+                }
+            }
+            Action::DownloadUpdate => {
+                if !self.ui.update_downloading && self.ui.update_ready.is_none() {
+                    if let Some(release) = self.ui.update_release.clone() {
+                        self.ui.update_downloading = true;
+                        self.ui.update_msg =
+                            Some("Downloading update… You can keep using Stowaway.".into());
+                        self.backend.download_update(release);
+                    }
+                }
+            }
+            Action::ApplyUpdate => {
+                let scanning =
+                    self.backend
+                        .quick_running
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        || self.backend.deep.lock().as_ref().is_some_and(|d| {
+                            !d.finished.load(std::sync::atomic::Ordering::Relaxed)
+                        });
+                if self
+                    .backend
+                    .tracker
+                    .any_running
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    || scanning
+                {
+                    self.toast("Close running games and finish or cancel scans before restarting to update.", ToastKind::Info);
+                } else if let Some(staged) = &self.ui.update_ready {
+                    match crate::updater::start(staged) {
+                        Ok(()) => {
+                            self.quitting = true;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(e) => self.toast(e, ToastKind::Error),
+                    }
+                }
             }
             Action::EnterBigPicture => {
                 self.bigpicture = true;

@@ -8,6 +8,7 @@ mod icons;
 mod pages;
 mod theme;
 mod tray;
+mod updater;
 mod widgets;
 mod win;
 
@@ -43,6 +44,23 @@ fn init_logging(paths: &AppPaths) -> Option<tracing_appender::non_blocking::Work
 }
 
 fn main() -> eframe::Result {
+    // The updater is this same Rust executable, copied out of the way before
+    // the app exits. It runs without opening the library database.
+    let early_args: Vec<_> = std::env::args_os().collect();
+    if early_args.get(1).is_some_and(|a| a == "--apply-update") {
+        let result = early_args
+            .get(2)
+            .ok_or_else(|| "Missing update plan".to_string())
+            .and_then(|p| updater::apply_update(std::path::Path::new(p)));
+        if let Err(e) = result {
+            rfd::MessageDialog::new()
+                .set_title("Stowaway update")
+                .set_description(e)
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+        }
+        return Ok(());
+    }
     let paths = AppPaths::resolve();
     let _guard = init_logging(&paths);
     std::panic::set_hook(Box::new(|info| {

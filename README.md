@@ -17,6 +17,7 @@ A fast, private, universal game launcher for Windows 11. Stowaway finds the game
 * **Big Picture** mode with controller support, tray icon with quick launch, optional Discord Rich Presence, start with Windows, desktop shortcuts, automatic database backups, import / export.
 * **Drive awareness:** unplug an external drive and its games are flagged *Unavailable* (not deleted); plug it back in and they return.
 * Dark and light themes, accent colours, interface scaling, and a **reduce motion** switch.
+* **App updates** checked on startup (optional) or from Settings → General. Download a verified release, then choose **Restart and install update**. Installed and portable copies update in place and keep their library, artwork and settings.
 
 | Library | Details |
 | --- | --- |
@@ -52,7 +53,7 @@ cargo test --workspace
 cargo run --release -p stowaway-app
 ```
 
-To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.0 installer\stowaway.iss`. Pushing a tag such as `v0.1.0` builds and publishes the installer, portable zip and checksums through GitHub Actions.
+To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) and run `ISCC /DAppVersion=0.1.1 installer\stowaway.iss`. Set the workspace version in `Cargo.toml`, commit and push, then push the matching tag (for example `v0.1.1`) to test, build and publish the installer, portable zip and checksums through GitHub Actions. Apps discover published releases, not individual commits or CI artifacts.
 
 ## Documentation
 
@@ -64,7 +65,7 @@ To build the installer, install [Inno Setup](https://jrsoftware.org/isinfo.php) 
 
 ## Privacy and safety
 
-Stowaway runs entirely on your machine. The only network traffic is optional artwork lookup (game titles go to Steam's public store, and to SteamGridDB only if you add your own key) and the update check you trigger yourself. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
+Stowaway keeps its library on your machine. Network traffic is optional artwork lookup (game titles go to Steam's public store, and to SteamGridDB only if you add your own key), startup/manual checks for GitHub releases, and update downloads you choose. Startup update checks can be disabled in Settings → General. Downloads are verified against the release's SHA-256 checksums before installation. No telemetry. Scans only read. Removing a game removes a database row, never a file. Launch targets are validated and never run through a shell.
 
 ## License
 

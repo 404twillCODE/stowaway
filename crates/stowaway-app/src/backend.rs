@@ -79,7 +79,9 @@ pub enum Msg {
     Watch(WatchSignal),
     Tray(TrayCmd),
     Pad(Pad),
-    Update(Result<(String, String), String>),
+    Update(Result<Option<crate::updater::Release>, String>),
+    UpdateProgress(u64, u64),
+    UpdateReady(Result<crate::updater::StagedUpdate, String>),
 }
 
 pub struct Backend {
@@ -507,37 +509,17 @@ impl Backend {
     pub fn check_updates(&self) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = (|| -> Result<(String, String), String> {
-                let ag: ureq::Agent = ureq::Agent::config_builder()
-                    .timeout_global(Some(std::time::Duration::from_secs(10)))
-                    .user_agent("Stowaway-GameLauncher")
-                    .build()
-                    .into();
-                let mut resp = ag
-                    .get("https://api.github.com/repos/404twillCODE/stowaway/releases/latest")
-                    .header("Accept", "application/vnd.github+json")
-                    .call()
-                    .map_err(|e| match e {
-                        ureq::Error::StatusCode(404) => {
-                            "No releases have been published yet.".to_string()
-                        }
-                        other => other.to_string(),
-                    })?;
-                let v: serde_json::Value =
-                    resp.body_mut().read_json().map_err(|e| e.to_string())?;
-                let tag = v
-                    .get("tag_name")
-                    .and_then(|t| t.as_str())
-                    .ok_or("unexpected response")?
-                    .to_string();
-                let url = v
-                    .get("html_url")
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("https://github.com/404twillCODE/stowaway/releases")
-                    .to_string();
-                Ok((tag, url))
-            })();
-            repaint_tx(&ctx, &tx, Msg::Update(r));
+            repaint_tx(&ctx, &tx, Msg::Update(crate::updater::check()));
+        });
+    }
+
+    pub fn download_update(&self, release: crate::updater::Release) {
+        let (tx, ctx, root) = (self.tx.clone(), self.ctx.clone(), self.paths.root.clone());
+        std::thread::spawn(move || {
+            let result = crate::updater::download(&release, &root, |received, total| {
+                repaint_tx(&ctx, &tx, Msg::UpdateProgress(received, total));
+            });
+            repaint_tx(&ctx, &tx, Msg::UpdateReady(result));
         });
     }
 }
